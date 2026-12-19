@@ -25,6 +25,7 @@ class AddTxSheet extends StatefulWidget {
 class _AddTxSheetState extends State<AddTxSheet> {
   String _type = 'expense'; // expense, income, transfer, offset
   final _amtCtrl = TextEditingController();
+  final _feeCtrl = TextEditingController();
   final _noteCtrl = TextEditingController();
   final _tagCtrl = TextEditingController();
   DateTime _date = DateTime.now();
@@ -39,6 +40,7 @@ class _AddTxSheetState extends State<AddTxSheet> {
   final List<Map<String, dynamic>> _splits = [];
   bool _pendingReimburse = false;
   bool _excludeStats = false;
+  bool _savedAny = false;
 
   @override
   void initState() {
@@ -68,7 +70,7 @@ class _AddTxSheetState extends State<AddTxSheet> {
     }
   }
 
-  Future<void> _save() async {
+  Future<void> _save({bool keepOpen = false}) async {
     final amount = double.tryParse(_amtCtrl.text.trim()) ?? 0;
     if (amount <= 0) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('请输入有效金额')));
@@ -97,6 +99,7 @@ class _AddTxSheetState extends State<AddTxSheet> {
     final tx = TxRecord(
       txType: _type,
       amount: amount,
+      fee: _type == 'transfer' ? (double.tryParse(_feeCtrl.text.trim()) ?? 0) : 0,
       categoryId: (_type == 'expense' || _type == 'income') ? (_subCatId ?? _parentCatId) : null,
       accountId: _accountId,
       toAccountId: _type == 'transfer' ? _toAccountId : null,
@@ -111,289 +114,564 @@ class _AddTxSheetState extends State<AddTxSheet> {
     );
 
     await AppDb.instance.insertTransaction(tx, updateBalance: true);
-    if (mounted) Navigator.pop(context, true);
+    _savedAny = true;
+    if (!mounted) return;
+    if (keepOpen) {
+      setState(() {
+        _amtCtrl.clear();
+        _noteCtrl.clear();
+        _feeCtrl.clear();
+      });
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('已保存，可继续记下一笔'), duration: Duration(seconds: 1)));
+    } else {
+      Navigator.pop(context, true);
+    }
+  }
+
+  AccountModel? _findAcc(int? id) {
+    if (id == null) return null;
+    for (final a in widget.accounts) {
+      if (a.id == id) return a;
+    }
+    return null;
+  }
+
+  Future<void> _pickAccount({required bool isTo}) async {
+    final chosen = await showModalBottomSheet<int>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          children: widget.accounts.map((a) {
+            return ListTile(
+              leading: AppIconBadge(iconKey: a.icon, isAccount: true, size: 34),
+              title: Text(a.name, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+              trailing: Text('¥${fmtMoney(a.balance)}', style: const TextStyle(fontSize: 13, color: AppColors.sub)),
+              onTap: () => Navigator.pop(ctx, a.id),
+            );
+          }).toList(),
+        ),
+      ),
+    );
+    if (chosen != null) {
+      setState(() {
+        if (isTo) {
+          _toAccountId = chosen;
+        } else {
+          _accountId = chosen;
+        }
+      });
+    }
+  }
+
+  Future<void> _pickDate() async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _date,
+      firstDate: DateTime(2015),
+      lastDate: DateTime(2035),
+    );
+    if (picked != null) {
+      setState(() => _date = DateTime(picked.year, picked.month, picked.day, _date.hour, _date.minute));
+    }
   }
 
   @override
   Widget build(BuildContext context) {
+    final mq = MediaQuery.of(context);
+    final maxAvail = mq.size.height - mq.padding.top - mq.viewInsets.bottom - 16;
+    final targetH = mq.size.height * 0.62;
+    final sheetH = targetH < maxAvail ? targetH : maxAvail.clamp(280.0, targetH);
+
+    return Padding(
+      padding: EdgeInsets.only(bottom: mq.viewInsets.bottom),
+      child: Container(
+        height: sheetH,
+        decoration: const BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        ),
+        child: Column(
+          children: [
+            // 1. 顶部固定区：4 Tab + 金额栏
+            Container(
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+              decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: AppColors.border))),
+              child: Column(
+                children: [
+                  Container(width: 36, height: 4, margin: const EdgeInsets.only(bottom: 10), decoration: BoxDecoration(color: const Color(0xFFDCE5E2), borderRadius: BorderRadius.circular(99))),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Container(
+                          padding: const EdgeInsets.all(3),
+                          decoration: BoxDecoration(color: const Color(0xFFEDF3F1), borderRadius: BorderRadius.circular(12)),
+                          child: Row(
+                            children: [
+                              _tabBtn('expense', '支出'),
+                              _tabBtn('income', '收入'),
+                              _tabBtn('transfer', '转账'),
+                              _tabBtn('offset', '冲抵'),
+                            ],
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      InkWell(
+                        borderRadius: BorderRadius.circular(99),
+                        onTap: () => Navigator.pop(context, _savedAny),
+                        child: Container(
+                          width: 30,
+                          height: 30,
+                          decoration: const BoxDecoration(color: AppColors.bg, shape: BoxShape.circle),
+                          child: const Icon(Icons.close, size: 17, color: AppColors.sub),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: AppColors.bg,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: const Color(0xFFD5EAE4), width: 1.5),
+                    ),
+                    child: Row(
+                      children: [
+                        const Text('¥ ', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: AppColors.primaryDark)),
+                        Expanded(
+                          child: TextField(
+                            controller: _amtCtrl,
+                            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                            style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: AppColors.text),
+                            decoration: const InputDecoration(
+                              hintText: '0.00',
+                              border: InputBorder.none,
+                              enabledBorder: InputBorder.none,
+                              focusedBorder: InputBorder.none,
+                              filled: false,
+                              contentPadding: EdgeInsets.symmetric(vertical: 6),
+                            ),
+                          ),
+                        ),
+                        if (_type == 'expense')
+                          InkWell(
+                            borderRadius: BorderRadius.circular(99),
+                            onTap: () => setState(() {
+                              _isSplit = !_isSplit;
+                              if (_isSplit && _splits.isEmpty && widget.accounts.length >= 2) {
+                                _splits.add({'accountId': widget.accounts[0].id, 'ctrl': TextEditingController()});
+                                _splits.add({'accountId': widget.accounts[1].id, 'ctrl': TextEditingController()});
+                              }
+                            }),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+                              decoration: BoxDecoration(
+                                color: _isSplit ? AppColors.primary : Colors.white,
+                                borderRadius: BorderRadius.circular(99),
+                                border: Border.all(color: _isSplit ? AppColors.primary : const Color(0xFFC7E3DA)),
+                              ),
+                              child: Text(_isSplit ? '组合付中' : '+ 组合付',
+                                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: _isSplit ? Colors.white : AppColors.primaryDark)),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            // 2. 中间独立滚动区
+            Expanded(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+                child: _buildBody(),
+              ),
+            ),
+            // 3. 底部永久吸底保存栏
+            SafeArea(
+              top: false,
+              child: Container(
+                padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+                decoration: const BoxDecoration(color: Colors.white, border: Border(top: BorderSide(color: AppColors.border))),
+                child: Row(
+                  children: [
+                    OutlinedButton(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: AppColors.sub,
+                        side: const BorderSide(color: AppColors.border),
+                        backgroundColor: AppColors.bg,
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                      ),
+                      onPressed: () => _save(keepOpen: true),
+                      child: const Text('再记一笔', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: FilledButton(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: AppColors.primary,
+                          padding: const EdgeInsets.symmetric(vertical: 13),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                        ),
+                        onPressed: () => _save(keepOpen: false),
+                        child: const Text('保存这笔账', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _tabBtn(String key, String label) {
+    final on = _type == key;
+    return Expanded(
+      child: GestureDetector(
+        onTap: () => setState(() {
+          _type = key;
+          _isSplit = false;
+          _syncDefaultCategory();
+        }),
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          decoration: BoxDecoration(
+            color: on ? Colors.white : Colors.transparent,
+            borderRadius: BorderRadius.circular(9),
+            boxShadow: on ? [BoxShadow(color: Colors.black.withOpacity(0.06), blurRadius: 4, offset: const Offset(0, 1))] : null,
+          ),
+          alignment: Alignment.center,
+          child: Text(label, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: on ? AppColors.primaryDark : AppColors.sub)),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildBody() {
+    if (_type == 'transfer') return _buildTransferBody();
+    if (_type == 'offset') return _buildOffsetBody();
+
     final targetType = _type == 'income' ? 'income' : 'expense';
     final roots = widget.categories.where((c) => c.type == targetType && c.parentId == null).toList();
     final subs = _parentCatId == null
         ? <CategoryModel>[]
         : widget.categories.where((c) => c.parentId == _parentCatId).toList();
 
-    return Padding(
-      padding: EdgeInsets.only(
-        bottom: MediaQuery.of(context).viewInsets.bottom,
-        left: 16,
-        right: 16,
-        top: 14,
-      ),
-      child: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: SegmentedButton<String>(
-                    showSelectedIcon: false,
-                    segments: const [
-                      ButtonSegment(value: 'expense', label: Text('支出')),
-                      ButtonSegment(value: 'income', label: Text('收入')),
-                      ButtonSegment(value: 'transfer', label: Text('转账')),
-                      ButtonSegment(value: 'offset', label: Text('冲抵')),
-                    ],
-                    selected: {_type},
-                    onSelectionChanged: (v) => setState(() {
-                      _type = v.first;
-                      _isSplit = false;
-                      _syncDefaultCategory();
-                    }),
-                  ),
-                ),
-                IconButton(onPressed: () => Navigator.pop(context), icon: const Icon(Icons.close)),
-              ],
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(_type == 'income' ? '收入分类' : '一级分类', style: const TextStyle(fontSize: 11, color: AppColors.sub)),
+        const SizedBox(height: 6),
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxHeight: 126),
+          child: GridView.builder(
+            shrinkWrap: true,
+            padding: EdgeInsets.zero,
+            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: 5,
+              mainAxisSpacing: 6,
+              crossAxisSpacing: 6,
+              childAspectRatio: 0.96,
             ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _amtCtrl,
-              keyboardType: const TextInputType.numberWithOptions(decimal: true),
-              style: const TextStyle(fontSize: 28, fontWeight: FontWeight.bold, color: AppColors.primaryDark),
-              decoration: InputDecoration(
-                prefixText: '¥ ',
-                hintText: '0.00',
-                suffixIcon: _type == 'expense'
-                    ? TextButton(
-                        onPressed: () => setState(() {
-                          _isSplit = !_isSplit;
-                          if (_isSplit && _splits.isEmpty && widget.accounts.length >= 2) {
-                            _splits.add({'accountId': widget.accounts[0].id, 'ctrl': TextEditingController()});
-                            _splits.add({'accountId': widget.accounts[1].id, 'ctrl': TextEditingController()});
-                          }
-                        }),
-                        child: Text(_isSplit ? '取消组合付' : '+ 组合付款'),
-                      )
-                    : null,
-              ),
-            ),
-            const SizedBox(height: 12),
-            if (_type == 'expense' || _type == 'income') ...[
-              const Text('一级分类', style: TextStyle(fontSize: 12, color: AppColors.sub)),
-              const SizedBox(height: 6),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: roots.map((c) {
-                  final sel = c.id == _parentCatId;
-                  final def = IconCatalog.resolve(c.icon);
-                  return ChoiceChip(
-                    avatar: Icon(def.icon, size: 16, color: def.fg),
-                    label: Text(c.name),
-                    selected: sel,
-                    selectedColor: AppColors.primaryLight,
-                    onSelected: (_) => setState(() {
-                      _parentCatId = c.id;
-                      final nextSubs = widget.categories.where((x) => x.parentId == c.id).toList();
-                      _subCatId = nextSubs.isNotEmpty ? nextSubs.first.id : null;
-                    }),
-                  );
-                }).toList(),
-              ),
-              if (subs.isNotEmpty) ...[
-                const SizedBox(height: 10),
-                const Text('二级分类', style: TextStyle(fontSize: 12, color: AppColors.sub)),
-                const SizedBox(height: 6),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 6,
-                  children: [
-                    ChoiceChip(
-                      label: const Text('不选子分类'),
-                      selected: _subCatId == null,
-                      onSelected: (_) => setState(() => _subCatId = null),
-                    ),
-                    ...subs.map((s) {
-                      final sDef = IconCatalog.resolve(s.icon);
-                      return ChoiceChip(
-                        avatar: Icon(sDef.icon, size: 15, color: sDef.fg),
-                        label: Text(s.name),
-                        selected: _subCatId == s.id,
-                        selectedColor: AppColors.primaryLight,
-                        onSelected: (_) => setState(() => _subCatId = s.id),
-                      );
-                    }),
-                  ],
-                ),
-              ],
-              const SizedBox(height: 12),
-            ],
-            if (_type == 'offset') ...[
-              const Text('关联要冲抵的原支出（退款 / AA / 报销到账）', style: TextStyle(fontSize: 12, color: AppColors.sub)),
-              const SizedBox(height: 6),
-              DropdownButtonFormField<int>(
-                value: _linkedExpenseId,
-                isExpanded: true,
-                hint: const Text('选择一笔最近支出'),
-                items: widget.recentExpenses
-                    .take(30)
-                    .map((e) => DropdownMenuItem(
-                          value: e.id,
-                          child: Text(
-                            '${e.date.substring(5, 10)} · ¥${e.amount.toStringAsFixed(2)} ${e.note}',
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ))
-                    .toList(),
-                onChanged: (v) => setState(() => _linkedExpenseId = v),
-              ),
-              const SizedBox(height: 12),
-            ],
-            if (!_isSplit) ...[
-              Row(
-                children: [
-                  Expanded(
-                    child: DropdownButtonFormField<int>(
-                      value: _accountId,
-                      decoration: InputDecoration(labelText: _type == 'transfer' ? '转出账户' : '账户'),
-                      items: widget.accounts
-                          .map((a) {
-                            final ad = IconCatalog.resolve(a.icon, isAccount: true);
-                            return DropdownMenuItem(
-                              value: a.id,
-                              child: Row(children: [Icon(ad.icon, size: 16, color: ad.fg), const SizedBox(width: 6), Text(a.name)]),
-                            );
-                          })
-                          .toList(),
-                      onChanged: (v) => setState(() => _accountId = v),
-                    ),
+            itemCount: roots.length,
+            itemBuilder: (_, i) {
+              final c = roots[i];
+              final sel = c.id == _parentCatId;
+              final def = IconCatalog.resolve(c.icon);
+              return InkWell(
+                borderRadius: BorderRadius.circular(12),
+                onTap: () => setState(() {
+                  _parentCatId = c.id;
+                  final nextSubs = widget.categories.where((x) => x.parentId == c.id).toList();
+                  _subCatId = nextSubs.isNotEmpty ? nextSubs.first.id : null;
+                }),
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: sel ? AppColors.primaryLight : Colors.transparent,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: sel ? AppColors.primary : Colors.transparent, width: 1.4),
                   ),
-                  if (_type == 'transfer') ...[
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: DropdownButtonFormField<int>(
-                        value: _toAccountId,
-                        decoration: const InputDecoration(labelText: '转入账户'),
-                        items: widget.accounts
-                            .map((a) {
-                              final ad = IconCatalog.resolve(a.icon, isAccount: true);
-                              return DropdownMenuItem(
-                                value: a.id,
-                                child: Row(children: [Icon(ad.icon, size: 16, color: ad.fg), const SizedBox(width: 6), Text(a.name)]),
-                              );
-                            })
-                            .toList(),
-                        onChanged: (v) => setState(() => _toAccountId = v),
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ] else ...[
-              const Text('组合付款明细', style: TextStyle(fontSize: 12, color: AppColors.sub)),
-              const SizedBox(height: 6),
-              ..._splits.asMap().entries.map((entry) {
-                final sp = entry.value;
-                return Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: Row(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      Expanded(
-                        flex: 3,
-                        child: DropdownButtonFormField<int>(
-                          value: sp['accountId'] as int?,
-                          items: widget.accounts
-                              .map((a) {
-                                final ad = IconCatalog.resolve(a.icon, isAccount: true);
-                                return DropdownMenuItem(
-                                  value: a.id,
-                                  child: Row(children: [Icon(ad.icon, size: 16, color: ad.fg), const SizedBox(width: 6), Text(a.name)]),
-                                );
-                              })
-                              .toList(),
-                          onChanged: (v) => setState(() => sp['accountId'] = v),
-                        ),
+                      Container(
+                        width: 32,
+                        height: 32,
+                        decoration: BoxDecoration(color: def.bg, borderRadius: BorderRadius.circular(10)),
+                        child: Icon(def.icon, color: def.fg, size: 18),
                       ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        flex: 2,
-                        child: TextField(
-                          controller: sp['ctrl'] as TextEditingController,
-                          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                          decoration: const InputDecoration(hintText: '金额'),
-                        ),
-                      ),
+                      const SizedBox(height: 3),
+                      Text(c.name, style: const TextStyle(fontSize: 10, color: AppColors.text), maxLines: 1, overflow: TextOverflow.ellipsis),
                     ],
                   ),
-                );
-              }),
-              TextButton.icon(
-                onPressed: () {
-                  if (widget.accounts.isNotEmpty) {
-                    setState(() => _splits.add({'accountId': widget.accounts.first.id, 'ctrl': TextEditingController()}));
-                  }
-                },
-                icon: const Icon(Icons.add, size: 16),
-                label: const Text('增加一个付款账户'),
-              ),
-            ],
-            const SizedBox(height: 10),
-            Row(
+                ),
+              );
+            },
+          ),
+        ),
+        if (subs.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          const Text('二级分类', style: TextStyle(fontSize: 11, color: AppColors.sub)),
+          const SizedBox(height: 6),
+          SizedBox(
+            height: 32,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
               children: [
-                Expanded(
-                  child: TextField(
-                    controller: _tagCtrl,
-                    decoration: const InputDecoration(labelText: '多标签（逗号分隔）', hintText: '朋友聚餐,出差'),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                OutlinedButton.icon(
-                  onPressed: () async {
-                    final picked = await showDatePicker(
-                      context: context,
-                      initialDate: _date,
-                      firstDate: DateTime(2015),
-                      lastDate: DateTime(2035),
-                    );
-                    if (picked != null) {
-                      setState(() => _date = DateTime(picked.year, picked.month, picked.day, _date.hour, _date.minute));
-                    }
-                  },
-                  icon: const Icon(Icons.calendar_today, size: 15),
-                  label: Text(fmtDate(_date).substring(5)),
-                ),
+                _subChip('不选子分类', _subCatId == null, () => setState(() => _subCatId = null)),
+                ...subs.map((s) => _subChip(s.name, _subCatId == s.id, () => setState(() => _subCatId = s.id))),
               ],
             ),
-            const SizedBox(height: 10),
-            TextField(controller: _noteCtrl, decoration: const InputDecoration(labelText: '备注', hintText: '写点什么…')),
-            if (_type == 'expense')
-              Row(
-                children: [
-                  Checkbox(value: _pendingReimburse, onChanged: (v) => setState(() => _pendingReimburse = v ?? false)),
-                  const Text('标记待报销', style: TextStyle(fontSize: 13)),
-                  const SizedBox(width: 12),
-                  Checkbox(value: _excludeStats, onChanged: (v) => setState(() => _excludeStats = v ?? false)),
-                  const Text('不计入收支统计', style: TextStyle(fontSize: 13)),
-                ],
-              ),
-            const SizedBox(height: 10),
-            SizedBox(
-              width: double.infinity,
-              child: FilledButton(
-                style: FilledButton.styleFrom(
-                  backgroundColor: AppColors.primary,
-                  padding: const EdgeInsets.symmetric(vertical: 14),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                ),
-                onPressed: _save,
-                child: const Text('保存这笔账', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
-              ),
+          ),
+        ],
+        const SizedBox(height: 10),
+        if (_isSplit) _buildSplitRows() else _buildMetaRow(showExpenseFlags: _type == 'expense'),
+        const SizedBox(height: 8),
+        _buildNoteAndTagsRow(),
+      ],
+    );
+  }
+
+  Widget _subChip(String label, bool on, VoidCallback onTap) => Padding(
+        padding: const EdgeInsets.only(right: 6),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(99),
+          onTap: onTap,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
+            decoration: BoxDecoration(
+              color: on ? AppColors.primaryLight : AppColors.bg,
+              borderRadius: BorderRadius.circular(99),
+              border: Border.all(color: on ? AppColors.primary : AppColors.border),
             ),
-            const SizedBox(height: 16),
+            alignment: Alignment.center,
+            child: Text(label, style: TextStyle(fontSize: 11, fontWeight: on ? FontWeight.w600 : FontWeight.normal, color: on ? AppColors.primaryDark : AppColors.sub)),
+          ),
+        ),
+      );
+
+  Widget _buildTransferBody() {
+    final fromAcc = _findAcc(_accountId);
+    final toAcc = _findAcc(_toAccountId);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text('账户间转账', style: TextStyle(fontSize: 11, color: AppColors.sub)),
+        const SizedBox(height: 10),
+        Row(
+          children: [
+            Expanded(child: _accCard('转出账户', fromAcc, () => _pickAccount(isTo: false))),
+            const Padding(padding: EdgeInsets.symmetric(horizontal: 8), child: Icon(Icons.arrow_forward_rounded, color: AppColors.primary)),
+            Expanded(child: _accCard('转入账户', toAcc, () => _pickAccount(isTo: true))),
           ],
         ),
+        const SizedBox(height: 12),
+        Row(
+          children: [
+            _metaPill(Icons.calendar_today_rounded, fmtDate(_date).substring(5), false, _pickDate),
+            const SizedBox(width: 8),
+            Expanded(
+              child: TextField(
+                controller: _feeCtrl,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                style: const TextStyle(fontSize: 12),
+                decoration: const InputDecoration(hintText: '手续费（选填）', prefixText: '¥ ', isDense: true),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        TextField(controller: _noteCtrl, style: const TextStyle(fontSize: 12), decoration: const InputDecoration(hintText: '转账备注（如 提现 / 还信用卡）', isDense: true)),
+      ],
+    );
+  }
+
+  Widget _accCard(String label, AccountModel? acc, VoidCallback onTap) => InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 10),
+          decoration: BoxDecoration(color: AppColors.bg, borderRadius: BorderRadius.circular(14), border: Border.all(color: AppColors.border)),
+          child: Column(
+            children: [
+              Text(label, style: const TextStyle(fontSize: 10, color: AppColors.sub)),
+              const SizedBox(height: 6),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  if (acc != null) ...[
+                    AppIconBadge(iconKey: acc.icon, isAccount: true, size: 22),
+                    const SizedBox(width: 6),
+                  ],
+                  Flexible(child: Text(acc?.name ?? '选择账户', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600), overflow: TextOverflow.ellipsis)),
+                ],
+              ),
+            ],
+          ),
+        ),
+      );
+
+  Widget _buildOffsetBody() {
+    final list = widget.recentExpenses.take(25).toList();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text('选择要冲抵的原支出', style: TextStyle(fontSize: 11, color: AppColors.sub)),
+        const SizedBox(height: 6),
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxHeight: 150),
+          child: list.isEmpty
+              ? const Center(child: Padding(padding: EdgeInsets.all(16), child: Text('暂无可冲抵的历史支出', style: TextStyle(fontSize: 12, color: AppColors.muted))))
+              : ListView.builder(
+                  shrinkWrap: true,
+                  padding: EdgeInsets.zero,
+                  itemCount: list.length,
+                  itemBuilder: (_, i) {
+                    final e = list[i];
+                    final on = e.id == _linkedExpenseId;
+                    return InkWell(
+                      borderRadius: BorderRadius.circular(12),
+                      onTap: () => setState(() => _linkedExpenseId = e.id),
+                      child: Container(
+                        margin: const EdgeInsets.only(bottom: 6),
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                        decoration: BoxDecoration(
+                          color: on ? AppColors.amberBg : AppColors.bg,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: on ? AppColors.amber : AppColors.border),
+                        ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                '${e.date.substring(5, 10)} · ¥${e.amount.toStringAsFixed(2)}${e.note.isNotEmpty ? ' · ${e.note}' : ''}',
+                                style: const TextStyle(fontSize: 12),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            Text(on ? '已选' : '选择', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: on ? AppColors.amber : AppColors.muted)),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                ),
+        ),
+        const SizedBox(height: 8),
+        _buildMetaRow(showExpenseFlags: false, accPrefix: '退回：'),
+        const SizedBox(height: 8),
+        TextField(controller: _noteCtrl, style: const TextStyle(fontSize: 12), decoration: const InputDecoration(hintText: '冲抵备注（如 AA收款 / 退货退款）', isDense: true)),
+      ],
+    );
+  }
+
+  Widget _buildSplitRows() => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          ..._splits.map((sp) => Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Row(
+                  children: [
+                    Expanded(
+                      flex: 3,
+                      child: DropdownButtonFormField<int>(
+                        value: sp['accountId'] as int?,
+                        isDense: true,
+                        items: widget.accounts.map((a) {
+                          final ad = IconCatalog.resolve(a.icon, isAccount: true);
+                          return DropdownMenuItem(value: a.id, child: Row(children: [Icon(ad.icon, size: 15, color: ad.fg), const SizedBox(width: 6), Text(a.name, style: const TextStyle(fontSize: 12))]));
+                        }).toList(),
+                        onChanged: (v) => setState(() => sp['accountId'] = v),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      flex: 2,
+                      child: TextField(
+                        controller: sp['ctrl'] as TextEditingController,
+                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                        style: const TextStyle(fontSize: 12),
+                        decoration: const InputDecoration(hintText: '金额', isDense: true),
+                      ),
+                    ),
+                  ],
+                ),
+              )),
+          Row(
+            children: [
+              TextButton.icon(
+                onPressed: () {
+                  if (widget.accounts.isNotEmpty) setState(() => _splits.add({'accountId': widget.accounts.first.id, 'ctrl': TextEditingController()}));
+                },
+                icon: const Icon(Icons.add, size: 15),
+                label: const Text('加一个账户', style: TextStyle(fontSize: 12)),
+              ),
+              const Spacer(),
+              _metaPill(Icons.calendar_today_rounded, fmtDate(_date).substring(5), false, _pickDate),
+            ],
+          ),
+        ],
+      );
+
+  Widget _buildMetaRow({required bool showExpenseFlags, String accPrefix = ''}) {
+    final acc = _findAcc(_accountId);
+    final accDef = IconCatalog.resolve(acc?.icon, isAccount: true);
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        children: [
+          _metaPill(accDef.icon, '$accPrefix${acc?.name ?? '选账户'} ▾', false, () => _pickAccount(isTo: false), iconColor: accDef.fg),
+          const SizedBox(width: 6),
+          _metaPill(Icons.calendar_today_rounded, fmtDate(_date).substring(5), false, _pickDate),
+          if (showExpenseFlags) ...[
+            const SizedBox(width: 6),
+            _metaPill(_pendingReimburse ? Icons.check_box_rounded : Icons.check_box_outline_blank_rounded, '待报销', _pendingReimburse, () => setState(() => _pendingReimburse = !_pendingReimburse)),
+            const SizedBox(width: 6),
+            _metaPill(_excludeStats ? Icons.check_box_rounded : Icons.check_box_outline_blank_rounded, '不计收支', _excludeStats, () => setState(() => _excludeStats = !_excludeStats)),
+          ],
+        ],
       ),
     );
   }
+
+  Widget _metaPill(IconData icon, String text, bool active, VoidCallback onTap, {Color? iconColor}) => InkWell(
+        borderRadius: BorderRadius.circular(10),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+          decoration: BoxDecoration(
+            color: active ? AppColors.primaryLight : AppColors.bg,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: active ? AppColors.primary : AppColors.border),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 14, color: iconColor ?? (active ? AppColors.primaryDark : AppColors.sub)),
+              const SizedBox(width: 4),
+              Text(text, style: TextStyle(fontSize: 11, color: active ? AppColors.primaryDark : AppColors.text, fontWeight: active ? FontWeight.w600 : FontWeight.normal)),
+            ],
+          ),
+        ),
+      );
+
+  Widget _buildNoteAndTagsRow() => Row(
+        children: [
+          Expanded(
+            flex: 3,
+            child: TextField(controller: _noteCtrl, style: const TextStyle(fontSize: 12), decoration: const InputDecoration(hintText: '备注（选填）', isDense: true)),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            flex: 2,
+            child: TextField(controller: _tagCtrl, style: const TextStyle(fontSize: 12), decoration: const InputDecoration(hintText: '#多标签', isDense: true)),
+          ),
+        ],
+      );
 }
