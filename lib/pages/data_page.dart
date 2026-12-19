@@ -21,9 +21,9 @@ class DataPage extends StatelessWidget {
   });
 
   Future<void> _importCsv(BuildContext context) async {
-    final res = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: ['csv', 'txt']);
-    if (res == null || res.files.single.path == null) return;
-    final file = File(res.files.single.path!);
+    final files = await FilePicker.pickFiles();
+    if (files.isEmpty || files.first.path == null) return;
+    final file = File(files.first.path!);
     final summary = await CsvService.importXiaoQingZhangCsv(file);
     onRefresh();
     if (context.mounted) {
@@ -33,12 +33,12 @@ class DataPage extends StatelessWidget {
 
   Future<void> _exportCsv(BuildContext context) async {
     final f = await CsvService.exportAllToCsv();
-    await Share.shareXFiles([XFile(f.path)], text: 'money 记账 CSV 备份');
+    await SharePlus.instance.share(ShareParams(files: [XFile(f.path)], text: 'money 记账 CSV 备份'));
   }
 
   Future<void> _exportJson(BuildContext context) async {
     final f = await CsvService.exportAllToJson();
-    await Share.shareXFiles([XFile(f.path)], text: 'money 完整 JSON 备份');
+    await SharePlus.instance.share(ShareParams(files: [XFile(f.path)], text: 'money 完整 JSON 备份'));
   }
 
   Future<void> _runInterest(BuildContext context) async {
