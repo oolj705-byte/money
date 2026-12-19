@@ -1,6 +1,7 @@
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 import '../models/models.dart';
+import '../theme/icon_catalog.dart';
 
 class AppDb {
   AppDb._();
@@ -106,23 +107,23 @@ class AppDb {
 
   Future<void> _seedDefaults(Database d) async {
     final defaultAccounts = [
-      {'name': '余额宝', 'type': 'savings', 'balance': 0.0, 'annual_rate': 1.50, 'auto_interest': 0, 'icon': '🟦'},
-      {'name': '零钱通', 'type': 'savings', 'balance': 0.0, 'annual_rate': 1.55, 'auto_interest': 0, 'icon': '🟩'},
-      {'name': '储蓄卡', 'type': 'savings', 'balance': 0.0, 'annual_rate': 0.20, 'auto_interest': 0, 'icon': '🏦'},
-      {'name': '信用卡', 'type': 'credit', 'balance': 0.0, 'credit_limit': 10000.0, 'billing_day': 5, 'due_day': 23, 'icon': '💳'},
+      {'name': '余额宝', 'type': 'savings', 'balance': 0.0, 'annual_rate': 1.50, 'auto_interest': 0, 'icon': 'acc:alipay'},
+      {'name': '零钱通', 'type': 'savings', 'balance': 0.0, 'annual_rate': 1.55, 'auto_interest': 0, 'icon': 'acc:wechat'},
+      {'name': '储蓄卡', 'type': 'savings', 'balance': 0.0, 'annual_rate': 0.20, 'auto_interest': 0, 'icon': 'acc:bank'},
+      {'name': '信用卡', 'type': 'credit', 'balance': 0.0, 'credit_limit': 10000.0, 'billing_day': 5, 'due_day': 23, 'icon': 'acc:credit'},
     ];
     for (final a in defaultAccounts) {
       await d.insert('accounts', a, conflictAlgorithm: ConflictAlgorithm.ignore);
     }
 
     final expenseTree = <String, List<String>>{
-      '餐饮|🍜': ['堂食', '外卖', '小吃', '奶茶咖啡', '聚餐'],
-      '购物|🛒': ['网购', '日用', '服饰', '数码'],
-      '日常|⚡': ['电费', '水费', '话费网费', '房租'],
-      '交通|🚇': ['地铁公交', '打车', '高铁机票'],
-      '娱乐|🎮': ['电影', '旅游', '会员订阅'],
-      '医疗|💊': ['看病', '买药'],
-      '其他|📦': ['人情往来', '杂项'],
+      '餐饮|ic:restaurant': ['堂食', '外卖', '小吃', '奶茶咖啡', '聚餐'],
+      '购物|ic:shopping_bag': ['网购', '日用', '服饰', '数码'],
+      '日常|ic:bolt': ['电费', '水费', '话费网费', '房租'],
+      '交通|ic:subway': ['地铁公交', '打车', '高铁机票'],
+      '娱乐|ic:movie': ['电影', '旅游', '会员订阅'],
+      '医疗|ic:medical': ['看病', '买药'],
+      '其他|ic:gen_widgets': ['人情往来', '杂项'],
     };
     for (final e in expenseTree.entries) {
       final parts = e.key.split('|');
@@ -132,10 +133,10 @@ class AppDb {
       }
     }
     final incomeCats = [
-      {'name': '工资', 'type': 'income', 'icon': '💼'},
-      {'name': '利息收入', 'type': 'income', 'icon': '📈'},
-      {'name': '理财收益', 'type': 'income', 'icon': '💰'},
-      {'name': '其他收益', 'type': 'income', 'icon': '🎁'},
+      {'name': '工资', 'type': 'income', 'icon': 'ic:work'},
+      {'name': '利息收入', 'type': 'income', 'icon': 'ic:trending'},
+      {'name': '理财收益', 'type': 'income', 'icon': 'ic:savings'},
+      {'name': '其他收益', 'type': 'income', 'icon': 'ic:gift'},
     ];
     for (final c in incomeCats) {
       await d.insert('categories', c);
@@ -165,7 +166,7 @@ class AppDb {
     final d = await db;
     final found = await d.query('accounts', where: 'name = ?', whereArgs: [clean], limit: 1);
     if (found.isNotEmpty) return AccountModel.fromMap(found.first);
-    final icon = clean.contains('余额宝') ? '🟦' : (clean.contains('零钱') ? '🟩' : (clean.contains('信用') ? '💳' : '🏦'));
+    final icon = IconCatalog.guessAccountIcon(clean, type);
     final id = await d.insert('accounts', {'name': clean, 'type': type, 'icon': icon});
     return AccountModel(id: id, name: clean, type: type, icon: icon);
   }
@@ -201,14 +202,14 @@ class AppDb {
     if (pRows.isNotEmpty) {
       pid = pRows.first['id'] as int;
     } else {
-      pid = await d.insert('categories', {'name': pClean, 'type': type, 'icon': type == 'income' ? '💰' : '🏷️'});
+      pid = await d.insert('categories', {'name': pClean, 'type': type, 'icon': type == 'income' ? 'ic:savings' : 'ic:gen_widgets'});
     }
     final sClean = subName.trim();
     if (sClean.isEmpty) return pid;
     final sRows = await d.query('categories',
         where: 'name = ? AND parent_id = ? AND type = ?', whereArgs: [sClean, pid, type], limit: 1);
     if (sRows.isNotEmpty) return sRows.first['id'] as int;
-    return d.insert('categories', {'name': sClean, 'parent_id': pid, 'type': type, 'icon': '🏷️'});
+    return d.insert('categories', {'name': sClean, 'parent_id': pid, 'type': type, 'icon': 'ic:gen_widgets'});
   }
 
   Future<List<TxRecord>> getTransactions({String? monthPrefix}) async {

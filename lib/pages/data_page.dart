@@ -2,11 +2,11 @@ import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:share_plus/share_plus.dart';
-import '../db/app_db.dart';
 import '../models/models.dart';
 import '../services/csv_service.dart';
 import '../services/interest_service.dart';
 import '../theme/app_theme.dart';
+import 'category_manage_page.dart';
 
 class DataPage extends StatelessWidget {
   final List<TxRecord> allTransactions;
@@ -80,7 +80,7 @@ class DataPage extends StatelessWidget {
           child: Column(
             children: [
               ListTile(
-                leading: _ico('📥'),
+                leading: _ico(Icons.download_rounded, const Color(0xFF149A7C), const Color(0xFFE6F6F2)),
                 title: const Text('小青账 CSV 一键导入', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
                 subtitle: const Text('自动识别 18 列字段、二级分类、账户与退款金额', style: TextStyle(fontSize: 11, color: AppColors.sub)),
                 trailing: const Icon(Icons.chevron_right, color: AppColors.primary),
@@ -88,7 +88,7 @@ class DataPage extends StatelessWidget {
               ),
               const Divider(height: 1, indent: 64, color: AppColors.border),
               ListTile(
-                leading: _ico('📈'),
+                leading: _ico(Icons.trending_up_rounded, const Color(0xFF16A34A), const Color(0xFFEAF8EF)),
                 title: const Text('立即检查并入账今日利息', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
                 subtitle: const Text('App 每次启动也会自动按年化利率补记每日利息', style: TextStyle(fontSize: 11, color: AppColors.sub)),
                 trailing: const Icon(Icons.chevron_right, color: AppColors.sub),
@@ -96,7 +96,7 @@ class DataPage extends StatelessWidget {
               ),
               const Divider(height: 1, indent: 64, color: AppColors.border),
               ListTile(
-                leading: _ico('📤'),
+                leading: _ico(Icons.ios_share_rounded, const Color(0xFF3B82C4), const Color(0xFFEAF2FA)),
                 title: const Text('导出账单为 Excel / CSV', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
                 subtitle: const Text('免费无限次导出，方便对账与留存', style: TextStyle(fontSize: 11, color: AppColors.sub)),
                 trailing: const Icon(Icons.chevron_right, color: AppColors.sub),
@@ -104,7 +104,7 @@ class DataPage extends StatelessWidget {
               ),
               const Divider(height: 1, indent: 64, color: AppColors.border),
               ListTile(
-                leading: _ico('💾'),
+                leading: _ico(Icons.backup_rounded, const Color(0xFF7C5CE6), const Color(0xFFF2EEFD)),
                 title: const Text('导出完整 JSON 备份', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
                 subtitle: const Text('包含账单、账户、分期与大件成本，可分享至网盘留存', style: TextStyle(fontSize: 11, color: AppColors.sub)),
                 trailing: const Icon(Icons.chevron_right, color: AppColors.sub),
@@ -118,15 +118,18 @@ class DataPage extends StatelessWidget {
           child: Column(
             children: [
               ListTile(
-                leading: _ico('🏷️'),
-                title: const Text('新增自定义一级 / 二级分类', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
-                subtitle: Text('当前共有 ${categories.length} 个分类', style: const TextStyle(fontSize: 11, color: AppColors.sub)),
-                trailing: const Icon(Icons.chevron_right, color: AppColors.sub),
-                onTap: () => _addCategoryDialog(context),
+                leading: _ico(Icons.category_rounded, const Color(0xFFE86F51), const Color(0xFFFDF0EC)),
+                title: const Text('分类与图标管理（增删改）', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
+                subtitle: Text('当前共有 ${categories.length} 个分类，支持删除与自定义图标', style: const TextStyle(fontSize: 11, color: AppColors.sub)),
+                trailing: const Icon(Icons.chevron_right, color: AppColors.primary),
+                onTap: () async {
+                  await Navigator.push(context, MaterialPageRoute(builder: (_) => const CategoryManagePage()));
+                  onRefresh();
+                },
               ),
               const Divider(height: 1, indent: 64, color: AppColors.border),
               ListTile(
-                leading: _ico('🔄'),
+                leading: _ico(Icons.receipt_long_rounded, const Color(0xFFD98A2B), const Color(0xFFFEF4E6)),
                 title: const Text('待报销 / 垫付追踪', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
                 subtitle: Text('当前有 ${pendingReimburse.length} 笔待报销记录', style: const TextStyle(fontSize: 11, color: AppColors.sub)),
                 trailing: const Icon(Icons.chevron_right, color: AppColors.sub),
@@ -139,77 +142,13 @@ class DataPage extends StatelessWidget {
     );
   }
 
-  Widget _ico(String emoji) => Container(
+  Widget _ico(IconData icon, Color fg, Color bg) => Container(
         width: 38,
         height: 38,
-        decoration: BoxDecoration(color: AppColors.primaryLight, borderRadius: BorderRadius.circular(12)),
+        decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(12)),
         alignment: Alignment.center,
-        child: Text(emoji, style: const TextStyle(fontSize: 18)),
+        child: Icon(icon, color: fg, size: 20),
       );
-
-  Future<void> _addCategoryDialog(BuildContext context) async {
-    final nameCtrl = TextEditingController();
-    String type = 'expense';
-    int? parentId;
-
-    await showDialog(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setS) {
-          final roots = categories.where((c) => c.type == type && c.parentId == null).toList();
-          return AlertDialog(
-            title: const Text('新增分类'),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                DropdownButtonFormField<String>(
-                  value: type,
-                  decoration: const InputDecoration(labelText: '收支类型'),
-                  items: const [
-                    DropdownMenuItem(value: 'expense', child: Text('支出分类')),
-                    DropdownMenuItem(value: 'income', child: Text('收入分类')),
-                  ],
-                  onChanged: (v) => setS(() {
-                    type = v ?? 'expense';
-                    parentId = null;
-                  }),
-                ),
-                const SizedBox(height: 10),
-                DropdownButtonFormField<int?>(
-                  value: parentId,
-                  decoration: const InputDecoration(labelText: '所属一级分类（不选则创建为一级）'),
-                  items: [
-                    const DropdownMenuItem<int?>(value: null, child: Text('作为一级分类')),
-                    ...roots.map((r) => DropdownMenuItem<int?>(value: r.id, child: Text('${r.icon} ${r.name}'))),
-                  ],
-                  onChanged: (v) => setS(() => parentId = v),
-                ),
-                const SizedBox(height: 10),
-                TextField(controller: nameCtrl, decoration: const InputDecoration(labelText: '分类名称')),
-              ],
-            ),
-            actions: [
-              TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
-              FilledButton(
-                onPressed: () async {
-                  if (nameCtrl.text.trim().isEmpty) return;
-                  await AppDb.instance.saveCategory(CategoryModel(
-                    name: nameCtrl.text.trim(),
-                    parentId: parentId,
-                    type: type,
-                    icon: type == 'income' ? '💰' : '🏷️',
-                  ));
-                  if (ctx.mounted) Navigator.pop(ctx);
-                  onRefresh();
-                },
-                child: const Text('保存'),
-              ),
-            ],
-          );
-        },
-      ),
-    );
-  }
 
   Future<void> _showReimburseDialog(BuildContext context, List<TxRecord> list) async {
     await showDialog(

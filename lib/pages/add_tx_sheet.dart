@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../db/app_db.dart';
 import '../models/models.dart';
 import '../theme/app_theme.dart';
+import '../theme/icon_catalog.dart';
 
 class AddTxSheet extends StatefulWidget {
   final List<AccountModel> accounts;
@@ -186,8 +187,10 @@ class _AddTxSheetState extends State<AddTxSheet> {
                 runSpacing: 8,
                 children: roots.map((c) {
                   final sel = c.id == _parentCatId;
+                  final def = IconCatalog.resolve(c.icon);
                   return ChoiceChip(
-                    label: Text('${c.icon} ${c.name}'),
+                    avatar: Icon(def.icon, size: 16, color: def.fg),
+                    label: Text(c.name),
                     selected: sel,
                     selectedColor: AppColors.primaryLight,
                     onSelected: (_) => setState(() {
@@ -211,12 +214,16 @@ class _AddTxSheetState extends State<AddTxSheet> {
                       selected: _subCatId == null,
                       onSelected: (_) => setState(() => _subCatId = null),
                     ),
-                    ...subs.map((s) => ChoiceChip(
-                          label: Text(s.name),
-                          selected: _subCatId == s.id,
-                          selectedColor: AppColors.primaryLight,
-                          onSelected: (_) => setState(() => _subCatId = s.id),
-                        )),
+                    ...subs.map((s) {
+                      final sDef = IconCatalog.resolve(s.icon);
+                      return ChoiceChip(
+                        avatar: Icon(sDef.icon, size: 15, color: sDef.fg),
+                        label: Text(s.name),
+                        selected: _subCatId == s.id,
+                        selectedColor: AppColors.primaryLight,
+                        onSelected: (_) => setState(() => _subCatId = s.id),
+                      );
+                    }),
                   ],
                 ),
               ],
@@ -251,7 +258,13 @@ class _AddTxSheetState extends State<AddTxSheet> {
                       value: _accountId,
                       decoration: InputDecoration(labelText: _type == 'transfer' ? '转出账户' : '账户'),
                       items: widget.accounts
-                          .map((a) => DropdownMenuItem(value: a.id, child: Text('${a.icon} ${a.name}')))
+                          .map((a) {
+                            final ad = IconCatalog.resolve(a.icon, isAccount: true);
+                            return DropdownMenuItem(
+                              value: a.id,
+                              child: Row(children: [Icon(ad.icon, size: 16, color: ad.fg), const SizedBox(width: 6), Text(a.name)]),
+                            );
+                          })
                           .toList(),
                       onChanged: (v) => setState(() => _accountId = v),
                     ),
@@ -263,7 +276,13 @@ class _AddTxSheetState extends State<AddTxSheet> {
                         value: _toAccountId,
                         decoration: const InputDecoration(labelText: '转入账户'),
                         items: widget.accounts
-                            .map((a) => DropdownMenuItem(value: a.id, child: Text('${a.icon} ${a.name}')))
+                            .map((a) {
+                              final ad = IconCatalog.resolve(a.icon, isAccount: true);
+                              return DropdownMenuItem(
+                                value: a.id,
+                                child: Row(children: [Icon(ad.icon, size: 16, color: ad.fg), const SizedBox(width: 6), Text(a.name)]),
+                              );
+                            })
                             .toList(),
                         onChanged: (v) => setState(() => _toAccountId = v),
                       ),
@@ -285,7 +304,13 @@ class _AddTxSheetState extends State<AddTxSheet> {
                         child: DropdownButtonFormField<int>(
                           value: sp['accountId'] as int?,
                           items: widget.accounts
-                              .map((a) => DropdownMenuItem(value: a.id, child: Text('${a.icon} ${a.name}')))
+                              .map((a) {
+                                final ad = IconCatalog.resolve(a.icon, isAccount: true);
+                                return DropdownMenuItem(
+                                  value: a.id,
+                                  child: Row(children: [Icon(ad.icon, size: 16, color: ad.fg), const SizedBox(width: 6), Text(a.name)]),
+                                );
+                              })
                               .toList(),
                           onChanged: (v) => setState(() => sp['accountId'] = v),
                         ),

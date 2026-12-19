@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../db/app_db.dart';
 import '../models/models.dart';
 import '../theme/app_theme.dart';
+import '../theme/icon_catalog.dart';
 import 'add_tx_sheet.dart';
 
 class LedgerPage extends StatefulWidget {
@@ -47,15 +48,15 @@ class _LedgerPageState extends State<LedgerPage> {
     return c.name;
   }
 
-  String _catIcon(int? catId, Map<int, CategoryModel> catMap, String txType) {
-    if (txType == 'transfer') return '🔁';
-    if (txType == 'offset') return '↩️';
-    if (txType == 'interest') return '📈';
-    if (txType == 'adjust') return '⚖️';
+  Widget _txBadge(int? catId, Map<int, CategoryModel> catMap, String txType) {
+    if (txType == 'transfer' || txType == 'offset' || txType == 'interest' || txType == 'adjust') {
+      return AppIconBadge.txSystem(txType, size: 38);
+    }
     final c = catId != null ? catMap[catId] : null;
-    if (c == null) return '🧾';
-    if (c.parentId != null && catMap[c.parentId] != null) return catMap[c.parentId]!.icon;
-    return c.icon;
+    final key = (c != null && c.icon.isNotEmpty)
+        ? c.icon
+        : (c?.parentId != null ? catMap[c!.parentId]?.icon : null);
+    return AppIconBadge(iconKey: key, size: 38);
   }
 
   void _shiftMonth(int delta) {
@@ -269,13 +270,7 @@ class _LedgerPageState extends State<LedgerPage> {
                   padding: const EdgeInsets.symmetric(vertical: 8),
                   child: Row(
                     children: [
-                      Container(
-                        width: 38,
-                        height: 38,
-                        decoration: BoxDecoration(color: AppColors.primaryLight, borderRadius: BorderRadius.circular(12)),
-                        alignment: Alignment.center,
-                        child: Text(_catIcon(t.categoryId, catMap, t.txType), style: const TextStyle(fontSize: 18)),
-                      ),
+                      _txBadge(t.categoryId, catMap, t.txType),
                       const SizedBox(width: 12),
                       Expanded(
                         child: Column(

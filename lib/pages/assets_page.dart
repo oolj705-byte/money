@@ -3,6 +3,7 @@ import '../db/app_db.dart';
 import '../models/models.dart';
 import '../services/interest_service.dart';
 import '../theme/app_theme.dart';
+import '../theme/icon_catalog.dart';
 
 class AssetsPage extends StatefulWidget {
   final List<AccountModel> accounts;
@@ -129,13 +130,7 @@ class _AssetsPageState extends State<AssetsPage> {
               return ListTile(
                 contentPadding: EdgeInsets.zero,
                 onTap: () => _editAccount(a),
-                leading: Container(
-                  width: 40,
-                  height: 40,
-                  decoration: BoxDecoration(color: AppColors.primaryLight, borderRadius: BorderRadius.circular(12)),
-                  alignment: Alignment.center,
-                  child: Text(a.icon, style: const TextStyle(fontSize: 20)),
-                ),
+                leading: AppIconBadge(iconKey: a.icon, isAccount: true, size: 40),
                 title: Text(a.name, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
                 subtitle: Wrap(
                   spacing: 6,
@@ -247,13 +242,7 @@ class _AssetsPageState extends State<AssetsPage> {
             return ListTile(
               contentPadding: EdgeInsets.zero,
               onTap: () => _editBigItem(b),
-              leading: Container(
-                width: 42,
-                height: 42,
-                decoration: BoxDecoration(color: AppColors.primaryLight, borderRadius: BorderRadius.circular(12)),
-                alignment: Alignment.center,
-                child: Text(b.icon, style: const TextStyle(fontSize: 20)),
-              ),
+              leading: AppIconBadge(iconKey: b.icon, size: 42, overrideIcon: Icons.devices_other_rounded, overrideFg: AppColors.primaryDark, overrideBg: AppColors.primaryLight),
               title: Row(
                 children: [
                   Text(b.name, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
@@ -293,6 +282,7 @@ class _AssetsPageState extends State<AssetsPage> {
     final dueCtrl = TextEditingController(text: existing?.dueDay?.toString() ?? '');
     String type = existing?.type ?? 'savings';
     bool autoInt = existing?.autoInterest ?? false;
+    String selectedIcon = IconCatalog.resolve(existing?.icon, isAccount: true).key;
 
     await showModalBottomSheet(
       context: context,
@@ -358,6 +348,14 @@ class _AssetsPageState extends State<AssetsPage> {
                   ),
                 ],
                 const SizedBox(height: 10),
+                const Text('选择账户图标', style: TextStyle(fontSize: 12, color: AppColors.sub)),
+                const SizedBox(height: 8),
+                AppIconPickerGrid(
+                  icons: IconCatalog.accountIcons,
+                  selectedKey: selectedIcon,
+                  onSelected: (k) => setS(() => selectedIcon = k),
+                ),
+                const SizedBox(height: 10),
                 Row(
                   children: [
                     if (existing != null)
@@ -384,7 +382,7 @@ class _AssetsPageState extends State<AssetsPage> {
                           annualRate: double.tryParse(rateCtrl.text.trim()) ?? 0,
                           autoInterest: autoInt,
                           lastInterestDate: existing?.lastInterestDate,
-                          icon: type == 'credit' ? '💳' : (nameCtrl.text.contains('余额宝') ? '🟦' : '🏦'),
+                          icon: selectedIcon,
                         ));
                         if (autoInt) await InterestService.settleDailyInterest();
                         if (ctx.mounted) Navigator.pop(ctx);
