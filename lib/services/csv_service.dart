@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
+import 'package:sqflite/sqflite.dart';
 import '../db/app_db.dart';
 import '../models/models.dart';
 import '../theme/app_theme.dart';
@@ -229,16 +230,76 @@ class CsvService {
 
   static Future<File> exportAllToJson() async {
     final db = AppDb.instance;
+    final rawDb = await db.db;
+    final splits = await rawDb.query('tx_splits');
     final payload = {
       'exported_at': DateTime.now().toIso8601String(),
       'accounts': (await db.getAccounts()).map((e) => e.toMap()).toList(),
       'categories': (await db.getCategories()).map((e) => e.toMap()).toList(),
       'transactions': (await db.getTransactions()).map((e) => e.toMap()).toList(),
+      'tx_splits': splits,
       'big_items': (await db.getBigItems()).map((e) => e.toMap()).toList(),
       'installments': (await db.getInstallments()).map((e) => e.toMap()).toList(),
     };
     final dir = await getTemporaryDirectory();
     final f = File(p.join(dir.path, 'money_backup_${fmtDate(DateTime.now())}.json'));
     return f.writeAsString(const JsonEncoder.withIndent('  ').convert(payload));
+  }
+
+  static Future<ImportSummary> importAllFromJson(File file) async {
+    try {
+      final bytes = await file.readAsBytes();
+      final decoded = jsonDecode(utf8.decode(bytes, allowMalformed: true));
+      if (decoded is! Map<String, dynamic>) {
+        return const ImportSummary(0, 0, '文件格式不正确，请选择本 App 导出的 JSON 备份文件');
+      }
+      final accounts = (decoded['accounts'] as List?)?.cast<Map>() ?? [];
+      final categories = (decoded['categories'] as List?)?.cast<Map>() ?? [];
+      final transactions = (decoded['transactions'] as List?)?.cast<Map>() ?? [];
+      final txSplits = (decoded['tx_splits'] as List?)?.cast<Map>() ?? [];
+      final bigItems = (decoded['big_items'] as List?)?.cast<Map>() ?? [];
+      final installments = (decoded['installments'] as List?)?.cast<Map>() ?? [];
+
+      if (accounts.isEmpty && transactions.isEmpty && categories.isEmpty) {
+        return const ImportSummary(0, 0, '备份文件中没有可恢复的数据');
+      }
+
+      final rawDb = await AppDb.instance.db;
+      await rawDb.transaction((txn) async {
+        await txn.delete('tx_splits');
+        await txn.delete('transactions');
+        await txn.delete('installments');
+        await txn.delete('big_items');
+        await txn.delete('categories');
+        await txn.delete('accounts');
+
+        for (final row in accounts) {
+          await txn.insert('accounts', Map<String, Object?>.from(row), conflictAlgorithm: ConflictAlgorithm.replace);
+        }
+        for (final row in categories) {
+          await txn.insert('categories', Map<String, Object?>.from(row), conflictAlgorithm: ConflictAlgorithm.replace);
+        }
+        for (final row in transactions) {
+          await txn.insert('transactions', Map<String, Object?>.from(row), conflictAlgorithm: ConflictAlgorithm.replace);
+        }
+        for (final row in txSplits) {
+          await txn.insert('tx_splits', Map<String, Object?>.from(row), conflictAlgorithm: ConflictAlgorithm.replace);
+        }
+        for (final row in bigItems) {
+          await txn.insert('big_items', Map<String, Object?>.from(row), conflictAlgorithm: ConflictAlgorithm.replace);
+        }
+        for (final row in installments) {
+          await txn.insert('installments', Map<String, Object?>.from(row), conflictAlgorithm: ConflictAlgorithm.replace);
+        }
+      });
+
+      return ImportSummary(
+        transactions.length,
+        0,
+        '恢复成功：${accounts.length} 个账户、${categories.length} 个分类、${transactions.length} 条账单、${bigItems.length} 件大件',
+      );
+    } catch (e) {
+      return ImportSummary(0, 0, '恢复失败：$e');
+    }
   }
 }

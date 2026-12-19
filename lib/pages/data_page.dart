@@ -41,6 +41,32 @@ class DataPage extends StatelessWidget {
     await SharePlus.instance.share(ShareParams(files: [XFile(f.path)], text: 'money 完整 JSON 备份'));
   }
 
+  Future<void> _restoreJson(BuildContext context) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('从 JSON 备份恢复资料？'),
+        content: const Text('恢复后会用所选备份文件中的账户、分类、账单和大件数据覆盖当前内容，确认继续吗？'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: AppColors.primary),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('选择备份文件'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    final files = await FilePicker.pickFiles();
+    if (files.isEmpty || files.first.path == null) return;
+    final summary = await CsvService.importAllFromJson(File(files.first.path!));
+    onRefresh();
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(summary.message)));
+    }
+  }
+
   Future<void> _runInterest(BuildContext context) async {
     final r = await InterestService.settleDailyInterest();
     onRefresh();
@@ -109,6 +135,14 @@ class DataPage extends StatelessWidget {
                 subtitle: const Text('包含账单、账户、分期与大件成本，可分享至网盘留存', style: TextStyle(fontSize: 11, color: AppColors.sub)),
                 trailing: const Icon(Icons.chevron_right, color: AppColors.sub),
                 onTap: () => _exportJson(context),
+              ),
+              const Divider(height: 1, indent: 64, color: AppColors.border),
+              ListTile(
+                leading: _ico(Icons.restore_rounded, const Color(0xFF149A7C), const Color(0xFFE6F6F2)),
+                title: const Text('从 JSON 备份恢复全部资料', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
+                subtitle: const Text('一键还原之前导出的 money_backup_*.json 完整备份', style: TextStyle(fontSize: 11, color: AppColors.sub)),
+                trailing: const Icon(Icons.chevron_right, color: AppColors.primary),
+                onTap: () => _restoreJson(context),
               ),
             ],
           ),
