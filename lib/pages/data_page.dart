@@ -7,6 +7,7 @@ import '../services/csv_service.dart';
 import '../services/interest_service.dart';
 import '../theme/app_theme.dart';
 import 'category_manage_page.dart';
+import 'finance_profile_page.dart';
 
 class DataPage extends StatelessWidget {
   final List<TxRecord> allTransactions;
@@ -158,6 +159,17 @@ class DataPage extends StatelessWidget {
                 trailing: const Icon(Icons.chevron_right, color: AppColors.primary),
                 onTap: () async {
                   await Navigator.push(context, MaterialPageRoute(builder: (_) => const CategoryManagePage()));
+                  onRefresh();
+                },
+              ),
+              const Divider(height: 1, indent: 64, color: AppColors.border),
+              ListTile(
+                leading: _ico(Icons.health_and_safety_rounded, const Color(0xFF149A7C), const Color(0xFFE6F6F2)),
+                title: const Text('财务身份与体检设置', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
+                subtitle: const Text('设置当前身份、参考收入与基础刚需分类', style: TextStyle(fontSize: 11, color: AppColors.sub)),
+                trailing: const Icon(Icons.chevron_right, color: AppColors.primary),
+                onTap: () async {
+                  await Navigator.push(context, MaterialPageRoute(builder: (_) => FinanceProfilePage(categories: categories)));
                   onRefresh();
                 },
               ),

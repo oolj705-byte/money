@@ -2,17 +2,24 @@ import 'package:flutter/material.dart';
 import '../models/models.dart';
 import '../theme/app_theme.dart';
 import '../widgets/charts.dart';
+import 'health_panel.dart';
 
 class StatsPage extends StatefulWidget {
   final List<TxRecord> allTransactions;
   final List<AccountModel> accounts;
   final List<CategoryModel> categories;
+  final List<InstallmentModel> installments;
+  final Map<String, String> settings;
+  final VoidCallback onRefresh;
 
   const StatsPage({
     super.key,
     required this.allTransactions,
     required this.accounts,
     required this.categories,
+    required this.installments,
+    required this.settings,
+    required this.onRefresh,
   });
 
   @override
@@ -20,6 +27,7 @@ class StatsPage extends StatefulWidget {
 }
 
 class _StatsPageState extends State<StatsPage> {
+  String _view = 'stats'; // stats, health
   String _mode = 'month'; // month, year, custom
   DateTime _anchor = DateTime(DateTime.now().year, DateTime.now().month);
   DateTimeRange _customRange = DateTimeRange(
@@ -85,8 +93,45 @@ class _StatsPageState extends State<StatsPage> {
     return pts.reversed.toList();
   }
 
+  Widget _buildTopSwitcher() => Container(
+        padding: const EdgeInsets.all(3),
+        decoration: BoxDecoration(color: Colors.white.withOpacity(0.18), borderRadius: BorderRadius.circular(12)),
+        child: Row(
+          children: [
+            _topTab('stats', '收支统计'),
+            _topTab('health', '消费体检'),
+          ],
+        ),
+      );
+
+  Widget _topTab(String key, String label) {
+    final on = _view == key;
+    return Expanded(
+      child: GestureDetector(
+        onTap: () => setState(() => _view = key),
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          decoration: BoxDecoration(color: on ? Colors.white : Colors.transparent, borderRadius: BorderRadius.circular(9)),
+          alignment: Alignment.center,
+          child: Text(label, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: on ? AppColors.primaryDark : Colors.white70)),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    if (_view == 'health') {
+      return HealthPanel(
+        allTransactions: widget.allTransactions,
+        accounts: widget.accounts,
+        categories: widget.categories,
+        installments: widget.installments,
+        settings: widget.settings,
+        onRefresh: widget.onRefresh,
+        topSwitcher: _buildTopSwitcher(),
+      );
+    }
     final offMap = _offsetMap();
     final catMap = {for (final c in widget.categories) c.id!: c};
 
@@ -170,10 +215,12 @@ class _StatsPageState extends State<StatsPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              _buildTopSwitcher(),
+              const SizedBox(height: 10),
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const Text('深度报表', style: TextStyle(color: Colors.white, fontSize: 19, fontWeight: FontWeight.bold)),
+                  const Text('深度报表', style: TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.bold)),
                   Row(
                     children: [
                       if (_mode != 'custom')

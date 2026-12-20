@@ -17,6 +17,9 @@ class AppDb {
       version: 1,
       onConfigure: (d) async => await d.execute('PRAGMA foreign_keys = ON'),
       onCreate: _onCreate,
+      onOpen: (d) async {
+        await d.execute('CREATE TABLE IF NOT EXISTS app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
+      },
     );
     return _db!;
   }
@@ -310,5 +313,24 @@ class AppDb {
 
   Future<void> deleteBigItem(int id) async {
     await (await db).delete('big_items', where: 'id = ?', whereArgs: [id]);
+  }
+
+  Future<String?> getSetting(String key) async {
+    final rows = await (await db).query('app_settings', where: 'key = ?', whereArgs: [key], limit: 1);
+    if (rows.isEmpty) return null;
+    return rows.first['value'] as String?;
+  }
+
+  Future<void> setSetting(String key, String value) async {
+    await (await db).insert(
+      'app_settings',
+      {'key': key, 'value': value},
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  Future<Map<String, String>> getAllSettings() async {
+    final rows = await (await db).query('app_settings');
+    return {for (final r in rows) r['key'] as String: r['value'] as String};
   }
 }

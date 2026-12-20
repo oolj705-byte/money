@@ -43,6 +43,7 @@ class _HomeShellState extends State<HomeShell> {
   List<TxRecord> _transactions = [];
   List<InstallmentModel> _installments = [];
   List<BigItemModel> _bigItems = [];
+  Map<String, String> _settings = {};
 
   @override
   void initState() {
@@ -67,6 +68,7 @@ class _HomeShellState extends State<HomeShell> {
     final txs = await db.getTransactions();
     final ins = await db.getInstallments();
     final items = await db.getBigItems();
+    final settings = await db.getAllSettings();
     if (!mounted) return;
     setState(() {
       _accounts = accs;
@@ -74,6 +76,7 @@ class _HomeShellState extends State<HomeShell> {
       _transactions = txs;
       _installments = ins;
       _bigItems = items;
+      _settings = settings;
       _loading = false;
     });
   }
@@ -95,7 +98,14 @@ class _HomeShellState extends State<HomeShell> {
   Widget build(BuildContext context) {
     final pages = [
       LedgerPage(allTransactions: _transactions, accounts: _accounts, categories: _categories, onRefresh: _reload),
-      StatsPage(allTransactions: _transactions, accounts: _accounts, categories: _categories),
+      StatsPage(
+        allTransactions: _transactions,
+        accounts: _accounts,
+        categories: _categories,
+        installments: _installments,
+        settings: _settings,
+        onRefresh: _reload,
+      ),
       AssetsPage(accounts: _accounts, installments: _installments, bigItems: _bigItems, onRefresh: _reload),
       DataPage(allTransactions: _transactions, categories: _categories, onRefresh: _reload),
     ];
