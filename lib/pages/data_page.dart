@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:share_plus/share_plus.dart';
 import '../models/models.dart';
 import '../services/csv_service.dart';
+import '../services/finance_health_service.dart';
 import '../services/interest_service.dart';
 import '../theme/app_theme.dart';
 import 'category_manage_page.dart';
@@ -12,20 +13,32 @@ import 'finance_profile_page.dart';
 class DataPage extends StatelessWidget {
   final List<TxRecord> allTransactions;
   final List<CategoryModel> categories;
+  final int accountsCount;
+  final Map<String, String> settings;
   final VoidCallback onRefresh;
 
   const DataPage({
     super.key,
     required this.allTransactions,
     required this.categories,
+    required this.accountsCount,
+    required this.settings,
     required this.onRefresh,
   });
+
+  int _calcBookkeepingDays() {
+    if (allTransactions.isEmpty) return 0;
+    final days = <String>{};
+    for (final t in allTransactions) {
+      if (t.date.length >= 10) days.add(t.date.substring(0, 10));
+    }
+    return days.length;
+  }
 
   Future<void> _importCsv(BuildContext context) async {
     final files = await FilePicker.pickFiles();
     if (files.isEmpty || files.first.path == null) return;
-    final file = File(files.first.path!);
-    final summary = await CsvService.importXiaoQingZhangCsv(file);
+    final summary = await CsvService.importXiaoQingZhangCsv(File(files.first.path!));
     onRefresh();
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(summary.message)));
@@ -82,81 +95,75 @@ class DataPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final pendingReimburse = allTransactions.where((t) => t.reimburseStatus == 'pending').toList();
+    final profile = FinanceHealthService.getProfile(settings['finance_identity']);
+    final days = _calcBookkeepingDays();
 
     return ListView(
-      padding: const EdgeInsets.only(bottom: 92),
+      padding: const EdgeInsets.only(bottom: 100),
       children: [
-        Container(
-          decoration: const BoxDecoration(
-            gradient: LinearGradient(colors: [Color(0xFF16A384), Color(0xFF0F846B)]),
-            borderRadius: BorderRadius.vertical(bottom: Radius.circular(26)),
-          ),
-          padding: EdgeInsets.fromLTRB(20, MediaQuery.of(context).padding.top + 16, 20, 22),
-          child: const Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+        EmeraldHero(
+          bottomPad: 44,
+          child: Row(
             children: [
-              Text('数据与管理', style: TextStyle(color: Colors.white, fontSize: 19, fontWeight: FontWeight.bold)),
-              SizedBox(height: 4),
-              Text('完全离线本地存储 · 零广告 · 永久免费', style: TextStyle(color: Colors.white70, fontSize: 12)),
-            ],
-          ),
-        ),
-        const SizedBox(height: 12),
-        Card(
-          margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-          child: Column(
-            children: [
-              ListTile(
-                leading: _ico(Icons.download_rounded, const Color(0xFF149A7C), const Color(0xFFE6F6F2)),
-                title: const Text('小青账 CSV 一键导入', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
-                subtitle: const Text('自动识别 18 列字段、二级分类、账户与退款金额', style: TextStyle(fontSize: 11, color: AppColors.sub)),
-                trailing: const Icon(Icons.chevron_right, color: AppColors.primary),
-                onTap: () => _importCsv(context),
+              Container(
+                width: 50,
+                height: 50,
+                decoration: BoxDecoration(
+                  color: Colors.white.withOpacity(0.22),
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: Colors.white.withOpacity(0.45), width: 1.5),
+                ),
+                alignment: Alignment.center,
+                child: const Text('M', style: TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w800)),
               ),
-              const Divider(height: 1, indent: 64, color: AppColors.border),
-              ListTile(
-                leading: _ico(Icons.trending_up_rounded, const Color(0xFF16A34A), const Color(0xFFEAF8EF)),
-                title: const Text('立即检查并入账今日利息', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
-                subtitle: const Text('App 每次启动也会自动按年化利率补记每日利息', style: TextStyle(fontSize: 11, color: AppColors.sub)),
-                trailing: const Icon(Icons.chevron_right, color: AppColors.sub),
-                onTap: () => _runInterest(context),
-              ),
-              const Divider(height: 1, indent: 64, color: AppColors.border),
-              ListTile(
-                leading: _ico(Icons.ios_share_rounded, const Color(0xFF3B82C4), const Color(0xFFEAF2FA)),
-                title: const Text('导出账单为 Excel / CSV', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
-                subtitle: const Text('免费无限次导出，方便对账与留存', style: TextStyle(fontSize: 11, color: AppColors.sub)),
-                trailing: const Icon(Icons.chevron_right, color: AppColors.sub),
-                onTap: () => _exportCsv(context),
-              ),
-              const Divider(height: 1, indent: 64, color: AppColors.border),
-              ListTile(
-                leading: _ico(Icons.backup_rounded, const Color(0xFF7C5CE6), const Color(0xFFF2EEFD)),
-                title: const Text('导出完整 JSON 备份', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
-                subtitle: const Text('包含账单、账户、分期与大件成本，可分享至网盘留存', style: TextStyle(fontSize: 11, color: AppColors.sub)),
-                trailing: const Icon(Icons.chevron_right, color: AppColors.sub),
-                onTap: () => _exportJson(context),
-              ),
-              const Divider(height: 1, indent: 64, color: AppColors.border),
-              ListTile(
-                leading: _ico(Icons.restore_rounded, const Color(0xFF149A7C), const Color(0xFFE6F6F2)),
-                title: const Text('从 JSON 备份恢复全部资料', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
-                subtitle: const Text('一键还原之前导出的 money_backup_*.json 完整备份', style: TextStyle(fontSize: 11, color: AppColors.sub)),
-                trailing: const Icon(Icons.chevron_right, color: AppColors.primary),
-                onTap: () => _restoreJson(context),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text('我的账本 · money', style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold)),
+                    const SizedBox(height: 3),
+                    Text('当前身份：${profile.name}', style: const TextStyle(color: Colors.white70, fontSize: 12)),
+                  ],
+                ),
               ),
             ],
           ),
         ),
+        Transform.translate(
+          offset: const Offset(0, -26),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Container(
+              padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 12),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(22),
+                boxShadow: [BoxShadow(color: const Color(0xFF0E382E).withOpacity(0.08), blurRadius: 22, offset: const Offset(0, 10))],
+              ),
+              child: Row(
+                children: [
+                  Expanded(child: _statCell('$days', '已记账天数', AppColors.primary)),
+                  Expanded(child: _statCell('${allTransactions.length}', '累计账单笔数', AppColors.text)),
+                  Expanded(child: _statCell('$accountsCount', '资金账户数', AppColors.text)),
+                ],
+              ),
+            ),
+          ),
+        ),
+        const Padding(
+          padding: EdgeInsets.fromLTRB(20, 0, 20, 6),
+          child: Text('记账与财务设置', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.sub)),
+        ),
         Card(
-          margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+          margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
           child: Column(
             children: [
               ListTile(
                 leading: _ico(Icons.category_rounded, const Color(0xFFE86F51), const Color(0xFFFDF0EC)),
-                title: const Text('分类与图标管理（增删改）', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
-                subtitle: Text('当前共有 ${categories.length} 个分类，支持删除与自定义图标', style: const TextStyle(fontSize: 11, color: AppColors.sub)),
-                trailing: const Icon(Icons.chevron_right, color: AppColors.primary),
+                title: const Text('分类与图标管理', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
+                subtitle: Text('当前共有 ${categories.length} 个分类，支持增删与换图标', style: const TextStyle(fontSize: 11, color: AppColors.sub)),
+                trailing: const Icon(Icons.chevron_right, color: AppColors.muted),
                 onTap: () async {
                   await Navigator.push(context, MaterialPageRoute(builder: (_) => const CategoryManagePage()));
                   onRefresh();
@@ -164,10 +171,10 @@ class DataPage extends StatelessWidget {
               ),
               const Divider(height: 1, indent: 64, color: AppColors.border),
               ListTile(
-                leading: _ico(Icons.health_and_safety_rounded, const Color(0xFF149A7C), const Color(0xFFE6F6F2)),
+                leading: _ico(Icons.health_and_safety_rounded, const Color(0xFF129678), const Color(0xFFE6F7F2)),
                 title: const Text('财务身份与体检设置', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
-                subtitle: const Text('设置当前身份、参考收入与基础刚需分类', style: TextStyle(fontSize: 11, color: AppColors.sub)),
-                trailing: const Icon(Icons.chevron_right, color: AppColors.primary),
+                subtitle: const Text('切换身份、设置参考收入与基础刚需分类', style: TextStyle(fontSize: 11, color: AppColors.sub)),
+                trailing: const Icon(Icons.chevron_right, color: AppColors.muted),
                 onTap: () async {
                   await Navigator.push(context, MaterialPageRoute(builder: (_) => FinanceProfilePage(categories: categories)));
                   onRefresh();
@@ -176,17 +183,63 @@ class DataPage extends StatelessWidget {
               const Divider(height: 1, indent: 64, color: AppColors.border),
               ListTile(
                 leading: _ico(Icons.receipt_long_rounded, const Color(0xFFD98A2B), const Color(0xFFFEF4E6)),
-                title: const Text('待报销 / 垫付追踪', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
+                title: const Text('待报销与垫付追踪', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
                 subtitle: Text('当前有 ${pendingReimburse.length} 笔待报销记录', style: const TextStyle(fontSize: 11, color: AppColors.sub)),
-                trailing: const Icon(Icons.chevron_right, color: AppColors.sub),
+                trailing: const Icon(Icons.chevron_right, color: AppColors.muted),
                 onTap: () => _showReimburseDialog(context, pendingReimburse),
               ),
             ],
           ),
         ),
+        const Padding(
+          padding: EdgeInsets.fromLTRB(20, 14, 20, 6),
+          child: Text('数据与备份', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.sub)),
+        ),
+        Card(
+          margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+          child: Column(
+            children: [
+              ListTile(
+                leading: _ico(Icons.download_rounded, const Color(0xFF2F6FD6), const Color(0xFFEAF3FF)),
+                title: const Text('小青账 CSV 一键导入', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
+                subtitle: const Text('迁移历史账单、二级分类与账户余额', style: TextStyle(fontSize: 11, color: AppColors.sub)),
+                trailing: const Icon(Icons.chevron_right, color: AppColors.muted),
+                onTap: () => _importCsv(context),
+              ),
+              const Divider(height: 1, indent: 64, color: AppColors.border),
+              ListTile(
+                leading: _ico(Icons.backup_rounded, const Color(0xFF7C5CE6), const Color(0xFFF2EEFD)),
+                title: const Text('数据导出与备份恢复', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
+                subtitle: const Text('导出 Excel/CSV · JSON 完整备份与一键还原', style: TextStyle(fontSize: 11, color: AppColors.sub)),
+                trailing: const Icon(Icons.chevron_right, color: AppColors.muted),
+                onTap: () => _showBackupSheet(context),
+              ),
+              const Divider(height: 1, indent: 64, color: AppColors.border),
+              ListTile(
+                leading: _ico(Icons.trending_up_rounded, const Color(0xFF16A34A), const Color(0xFFEAF8EF)),
+                title: const Text('立即结算今日利息', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
+                subtitle: const Text('手动检查并入账生息账户今日收益', style: TextStyle(fontSize: 11, color: AppColors.sub)),
+                trailing: const Icon(Icons.chevron_right, color: AppColors.muted),
+                onTap: () => _runInterest(context),
+              ),
+            ],
+          ),
+        ),
+        const Padding(
+          padding: EdgeInsets.symmetric(vertical: 18),
+          child: Text('money · 本地离线存储 · 零广告', style: TextStyle(fontSize: 11, color: AppColors.muted), textAlign: TextAlign.center),
+        ),
       ],
     );
   }
+
+  Widget _statCell(String val, String lbl, Color c) => Column(
+        children: [
+          Text(val, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: c, fontFeatures: const [FontFeature.tabularFigures()])),
+          const SizedBox(height: 2),
+          Text(lbl, style: const TextStyle(fontSize: 11, color: AppColors.sub)),
+        ],
+      );
 
   Widget _ico(IconData icon, Color fg, Color bg) => Container(
         width: 38,
@@ -196,13 +249,44 @@ class DataPage extends StatelessWidget {
         child: Icon(icon, color: fg, size: 20),
       );
 
+  Future<void> _showBackupSheet(BuildContext context) async {
+    await showModalBottomSheet(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: _ico(Icons.ios_share_rounded, const Color(0xFF3B82C4), const Color(0xFFEAF2FA)),
+              title: const Text('导出账单为 Excel / CSV'),
+              subtitle: const Text('免费无限次导出，方便对账与留存'),
+              onTap: () { Navigator.pop(ctx); _exportCsv(context); },
+            ),
+            ListTile(
+              leading: _ico(Icons.backup_rounded, const Color(0xFF7C5CE6), const Color(0xFFF2EEFD)),
+              title: const Text('导出完整 JSON 备份'),
+              subtitle: const Text('包含账单、账户、分期与大件成本'),
+              onTap: () { Navigator.pop(ctx); _exportJson(context); },
+            ),
+            ListTile(
+              leading: _ico(Icons.restore_rounded, const Color(0xFF129678), const Color(0xFFE6F7F2)),
+              title: const Text('从 JSON 备份恢复全部资料'),
+              subtitle: const Text('一键还原之前导出的完整备份'),
+              onTap: () { Navigator.pop(ctx); _restoreJson(context); },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Future<void> _showReimburseDialog(BuildContext context, List<TxRecord> list) async {
     await showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('待报销 / 垫付记录'),
         content: list.isEmpty
-            ? const Text('太棒了，当前没有未结清的报销记录！')
+            ? const Text('当前没有未结清的报销记录')
             : SizedBox(
                 width: double.maxFinite,
                 child: ListView(

@@ -159,12 +159,23 @@ class AppIconBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final def = IconCatalog.resolve(iconKey, isAccount: isAccount);
+    final baseBg = overrideBg ?? def.bg;
+    final fg = overrideFg ?? def.fg;
     return Container(
       width: size,
       height: size,
-      decoration: BoxDecoration(color: overrideBg ?? def.bg, borderRadius: BorderRadius.circular(size * 0.32)),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: [Color.lerp(baseBg, Colors.white, 0.42)!, baseBg],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(size * 0.34),
+        border: Border.all(color: Colors.white.withOpacity(0.85), width: 1),
+        boxShadow: [BoxShadow(color: fg.withOpacity(0.10), blurRadius: 8, offset: const Offset(0, 3))],
+      ),
       alignment: Alignment.center,
-      child: Icon(overrideIcon ?? def.icon, color: overrideFg ?? def.fg, size: size * 0.54),
+      child: Icon(overrideIcon ?? def.icon, color: fg, size: size * 0.54),
     );
   }
 }

@@ -45,14 +45,10 @@ class _AssetsPageState extends State<AssetsPage> {
     final creditAccounts = widget.accounts.where((a) => a.type == 'credit' || a.type == 'debt').toList();
 
     return ListView(
-      padding: const EdgeInsets.only(bottom: 92),
+      padding: const EdgeInsets.only(bottom: 100),
       children: [
-        Container(
-          decoration: const BoxDecoration(
-            gradient: LinearGradient(colors: [Color(0xFF16A384), Color(0xFF0F846B)]),
-            borderRadius: BorderRadius.vertical(bottom: Radius.circular(26)),
-          ),
-          padding: EdgeInsets.fromLTRB(20, MediaQuery.of(context).padding.top + 14, 20, 20),
+        EmeraldHero(
+          bottomPad: 46,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -68,22 +64,34 @@ class _AssetsPageState extends State<AssetsPage> {
                 ],
               ),
               const SizedBox(height: 8),
-              const Text('净资产（元）', style: TextStyle(color: Colors.white70, fontSize: 12)),
-              Text('¥ ${fmtMoney(netWorth)}', style: const TextStyle(color: Colors.white, fontSize: 30, fontWeight: FontWeight.bold)),
-              const SizedBox(height: 12),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  _m('总资产', '¥ ${fmtMoney(totalAssets)}'),
-                  _m('总负债', '¥ ${fmtMoney(totalDebt)}'),
-                  _m('大件日均', '¥ ${totalDailyCost.toStringAsFixed(2)}/天'),
-                ],
-              ),
+              const Text('总净资产（元）', style: TextStyle(color: Colors.white70, fontSize: 12)),
+              MoneyText(amount: netWorth, intSize: 34, decSize: 18, color: Colors.white),
             ],
           ),
         ),
+        Transform.translate(
+          offset: const Offset(0, -26),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Container(
+              padding: const EdgeInsets.all(15),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(22),
+                boxShadow: [BoxShadow(color: const Color(0xFF0E382E).withOpacity(0.08), blurRadius: 22, offset: const Offset(0, 10))],
+              ),
+              child: Row(
+                children: [
+                  Expanded(child: _m('总资产', '¥ ${fmtMoney(totalAssets)}', AppColors.text)),
+                  Expanded(child: _m('总负债', '¥ ${fmtMoney(totalDebt)}', AppColors.expense)),
+                  Expanded(child: _m('大件日均', '¥ ${totalDailyCost.toStringAsFixed(2)}/天', AppColors.primary)),
+                ],
+              ),
+            ),
+          ),
+        ),
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
           child: SegmentedButton<String>(
             showSelectedIcon: false,
             segments: const [
@@ -105,12 +113,12 @@ class _AssetsPageState extends State<AssetsPage> {
     );
   }
 
-  Widget _m(String label, String val) => Column(
+  Widget _m(String label, String val, Color c) => Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(label, style: const TextStyle(color: Colors.white70, fontSize: 11)),
-          const SizedBox(height: 2),
-          Text(val, style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w600)),
+          Text(label, style: const TextStyle(color: AppColors.sub, fontSize: 10)),
+          const SizedBox(height: 3),
+          Text(val, style: TextStyle(color: c, fontSize: 13, fontWeight: FontWeight.w700, fontFeatures: const [FontFeature.tabularFigures()]), maxLines: 1, overflow: TextOverflow.ellipsis),
         ],
       );
 
@@ -228,9 +236,10 @@ class _AssetsPageState extends State<AssetsPage> {
 
   Widget _buildBigItemSection() {
     if (widget.bigItems.isEmpty) {
-      return const Padding(
-        padding: EdgeInsets.all(40),
-        child: Center(child: Text('暂无大件记录，点右上角「+ 新增大件」开始追踪日均成本', style: TextStyle(color: AppColors.muted))),
+      return const EmptyStateCard(
+        icon: Icons.devices_other_rounded,
+        title: '还没有记录大件物品',
+        subtitle: '点右上角「+ 新增大件」，自动追踪手机、电脑等物品的日均使用成本',
       );
     }
     return Card(

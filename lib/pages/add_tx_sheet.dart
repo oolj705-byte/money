@@ -9,6 +9,7 @@ class AddTxSheet extends StatefulWidget {
   final List<CategoryModel> categories;
   final List<TxRecord> recentExpenses;
   final TxRecord? prefillOffsetTarget;
+  final TxRecord? editingTx;
 
   const AddTxSheet({
     super.key,
@@ -16,6 +17,7 @@ class AddTxSheet extends StatefulWidget {
     required this.categories,
     required this.recentExpenses,
     this.prefillOffsetTarget,
+    this.editingTx,
   });
 
   @override
@@ -49,12 +51,78 @@ class _AddTxSheetState extends State<AddTxSheet> {
       _accountId = widget.accounts.first.id;
       if (widget.accounts.length > 1) _toAccountId = widget.accounts[1].id;
     }
+    if (widget.editingTx != null) {
+      final t = widget.editingTx!;
+      _type = (t.txType == 'interest' || t.txType == 'adjust') ? 'income' : t.txType;
+      _amtCtrl.text = t.amount.toStringAsFixed(2);
+      if (t.fee > 0) _feeCtrl.text = t.fee.toStringAsFixed(2);
+      _noteCtrl.text = t.note;
+      _tagCtrl.text = t.tags;
+      _date = DateTime.tryParse(t.date.replaceAll('/', '-')) ?? DateTime.now();
+      _accountId = t.accountId ?? _accountId;
+      _toAccountId = t.toAccountId ?? _toAccountId;
+      _linkedExpenseId = t.linkedTxId;
+      _pendingReimburse = t.reimburseStatus == 'pending';
+      _excludeStats = t.excludeFromStats;
+      _isSplit = t.isSplit && t.splits.isNotEmpty;
+      if (_isSplit) {
+        for (final sp in t.splits) {
+          _splits.add({'accountId': sp.accountId, 'ctrl': TextEditingController(text: sp.amount.toStringAsFixed(2))});
+        }
+      }
+      _syncDefaultCategory();
+      if (t.categoryId != null) {
+        for (final c in widget.categories) {
+          if (c.id == t.categoryId) {
+            if (c.parentId != null) {
+              _parentCatId = c.parentId;
+              _subCatId = c.id;
+            } else {
+              _parentCatId = c.id;
+              _subCatId = null;
+            }
+            break;
+          }
+        }
+      }
+      return;
+    }
     if (widget.prefillOffsetTarget != null) {
       _type = 'offset';
       _linkedExpenseId = widget.prefillOffsetTarget!.id;
       _accountId = widget.prefillOffsetTarget!.accountId ?? _accountId;
     }
     _syncDefaultCategory();
+  }
+
+  double _evalAmountExpr(String raw) {
+    final clean = raw.replaceAll(' ', '').replaceAll('＋', '+').replaceAll('－', '-');
+    if (clean.isEmpty) return 0;
+    final matches = RegExp(r'[+\-]?\d*\.?\d+').allMatches(clean);
+    double sum = 0;
+    for (final m in matches) {
+      sum += double.tryParse(m.group(0) ?? '') ?? 0;
+    }
+    return sum > 0 ? double.parse(sum.toStringAsFixed(2)) : 0;
+  }
+
+  bool get _hasExprOp => _amtCtrl.text.contains('+') || _amtCtrl.text.contains('-');
+
+  void _appendOp(String op) {
+    final t = _amtCtrl.text.trim();
+    if (t.isEmpty || t.endsWith('+') || t.endsWith('-')) return;
+    setState(() {
+      _amtCtrl.text = '$t$op';
+      _amtCtrl.selection = TextSelection.collapsed(offset: _amtCtrl.text.length);
+    });
+  }
+
+  void _applyEquals() {
+    final v = _evalAmountExpr(_amtCtrl.text);
+    setState(() {
+      _amtCtrl.text = v > 0 ? v.toStringAsFixed(2) : '';
+      _amtCtrl.selection = TextSelection.collapsed(offset: _amtCtrl.text.length);
+    });
   }
 
   void _syncDefaultCategory() {
@@ -71,7 +139,7 @@ class _AddTxSheetState extends State<AddTxSheet> {
   }
 
   Future<void> _save({bool keepOpen = false}) async {
-    final amount = double.tryParse(_amtCtrl.text.trim()) ?? 0;
+    final amount = _evalAmountExpr(_amtCtrl.text);
     if (amount <= 0) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('请输入有效金额')));
       return;
@@ -113,7 +181,11 @@ class _AddTxSheetState extends State<AddTxSheet> {
       splits: txSplits,
     );
 
-    await AppDb.instance.insertTransaction(tx, updateBalance: true);
+    if (widget.editingTx != null) {
+      await AppDb.instance.updateTransaction(widget.editingTx!, tx);
+    } else {
+      await AppDb.instance.insertTransaction(tx, updateBalance: true);
+    }
     _savedAny = true;
     if (!mounted) return;
     if (keepOpen) {
@@ -237,43 +309,66 @@ class _AddTxSheetState extends State<AddTxSheet> {
                       borderRadius: BorderRadius.circular(14),
                       border: Border.all(color: const Color(0xFFD5EAE4), width: 1.5),
                     ),
-                    child: Row(
+                    child: Column(
                       children: [
-                        const Text('¥ ', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: AppColors.primaryDark)),
-                        Expanded(
-                          child: TextField(
-                            controller: _amtCtrl,
-                            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                            style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: AppColors.text),
-                            decoration: const InputDecoration(
-                              hintText: '0.00',
-                              border: InputBorder.none,
-                              enabledBorder: InputBorder.none,
-                              focusedBorder: InputBorder.none,
-                              filled: false,
-                              contentPadding: EdgeInsets.symmetric(vertical: 6),
-                            ),
-                          ),
-                        ),
-                        if (_type == 'expense')
-                          InkWell(
-                            borderRadius: BorderRadius.circular(99),
-                            onTap: () => setState(() {
-                              _isSplit = !_isSplit;
-                              if (_isSplit && _splits.isEmpty && widget.accounts.length >= 2) {
-                                _splits.add({'accountId': widget.accounts[0].id, 'ctrl': TextEditingController()});
-                                _splits.add({'accountId': widget.accounts[1].id, 'ctrl': TextEditingController()});
-                              }
-                            }),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-                              decoration: BoxDecoration(
-                                color: _isSplit ? AppColors.primary : Colors.white,
-                                borderRadius: BorderRadius.circular(99),
-                                border: Border.all(color: _isSplit ? AppColors.primary : const Color(0xFFC7E3DA)),
+                        Row(
+                          children: [
+                            const Text('¥ ', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: AppColors.primaryDark)),
+                            Expanded(
+                              child: TextField(
+                                controller: _amtCtrl,
+                                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                                onChanged: (_) => setState(() {}),
+                                style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: AppColors.text),
+                                decoration: const InputDecoration(
+                                  hintText: '0.00（支持加减）',
+                                  border: InputBorder.none,
+                                  enabledBorder: InputBorder.none,
+                                  focusedBorder: InputBorder.none,
+                                  filled: false,
+                                  contentPadding: EdgeInsets.symmetric(vertical: 6),
+                                ),
                               ),
-                              child: Text(_isSplit ? '组合付中' : '+ 组合付',
-                                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: _isSplit ? Colors.white : AppColors.primaryDark)),
+                            ),
+                            _opChip('+', () => _appendOp('+')),
+                            const SizedBox(width: 4),
+                            _opChip('-', () => _appendOp('-')),
+                            if (_hasExprOp) ...[
+                              const SizedBox(width: 4),
+                              _opChip('=', _applyEquals, highlight: true),
+                            ],
+                            if (_type == 'expense') ...[
+                              const SizedBox(width: 6),
+                              InkWell(
+                                borderRadius: BorderRadius.circular(99),
+                                onTap: () => setState(() {
+                                  _isSplit = !_isSplit;
+                                  if (_isSplit && _splits.isEmpty && widget.accounts.length >= 2) {
+                                    _splits.add({'accountId': widget.accounts[0].id, 'ctrl': TextEditingController()});
+                                    _splits.add({'accountId': widget.accounts[1].id, 'ctrl': TextEditingController()});
+                                  }
+                                }),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                                  decoration: BoxDecoration(
+                                    color: _isSplit ? AppColors.primary : Colors.white,
+                                    borderRadius: BorderRadius.circular(99),
+                                    border: Border.all(color: _isSplit ? AppColors.primary : const Color(0xFFC7E3DA)),
+                                  ),
+                                  child: Text(_isSplit ? '组合付' : '+组合',
+                                      style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: _isSplit ? Colors.white : AppColors.primaryDark)),
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                        if (_hasExprOp)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 4),
+                            child: Align(
+                              alignment: Alignment.centerRight,
+                              child: Text('实时计算 = ¥ ${fmtMoney(_evalAmountExpr(_amtCtrl.text))}',
+                                  style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: AppColors.primaryDark)),
                             ),
                           ),
                       ],
@@ -297,18 +392,20 @@ class _AddTxSheetState extends State<AddTxSheet> {
                 decoration: const BoxDecoration(color: Colors.white, border: Border(top: BorderSide(color: AppColors.border))),
                 child: Row(
                   children: [
-                    OutlinedButton(
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: AppColors.sub,
-                        side: const BorderSide(color: AppColors.border),
-                        backgroundColor: AppColors.bg,
-                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                    if (widget.editingTx == null) ...[
+                      OutlinedButton(
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: AppColors.sub,
+                          side: const BorderSide(color: AppColors.border),
+                          backgroundColor: AppColors.bg,
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                        ),
+                        onPressed: () => _save(keepOpen: true),
+                        child: const Text('再记一笔', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
                       ),
-                      onPressed: () => _save(keepOpen: true),
-                      child: const Text('再记一笔', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-                    ),
-                    const SizedBox(width: 10),
+                      const SizedBox(width: 10),
+                    ],
                     Expanded(
                       child: FilledButton(
                         style: FilledButton.styleFrom(
@@ -317,7 +414,7 @@ class _AddTxSheetState extends State<AddTxSheet> {
                           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                         ),
                         onPressed: () => _save(keepOpen: false),
-                        child: const Text('保存这笔账', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+                        child: Text(widget.editingTx != null ? '保存修改' : '保存这笔账', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
                       ),
                     ),
                   ],
@@ -329,6 +426,20 @@ class _AddTxSheetState extends State<AddTxSheet> {
       ),
     );
   }
+
+  Widget _opChip(String label, VoidCallback onTap, {bool highlight = false}) => InkWell(
+        borderRadius: BorderRadius.circular(8),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+          decoration: BoxDecoration(
+            color: highlight ? AppColors.primary : Colors.white,
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(color: highlight ? AppColors.primary : const Color(0xFFC7E3DA)),
+          ),
+          child: Text(label, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: highlight ? Colors.white : AppColors.primaryDark)),
+        ),
+      );
 
   Widget _tabBtn(String key, String label) {
     final on = _type == key;

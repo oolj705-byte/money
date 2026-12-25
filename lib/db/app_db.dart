@@ -283,6 +283,23 @@ class AppDb {
     });
   }
 
+  Future<void> updateTransaction(TxRecord oldTx, TxRecord newTx) async {
+    if (oldTx.id == null) return;
+    final d = await db;
+    await d.transaction((txn) async {
+      await _applyBalance(txn, oldTx, -1);
+      final map = newTx.toMap()..['id'] = oldTx.id;
+      await txn.update('transactions', map, where: 'id = ?', whereArgs: [oldTx.id]);
+      await txn.delete('tx_splits', where: 'tx_id = ?', whereArgs: [oldTx.id]);
+      if (newTx.isSplit && newTx.splits.isNotEmpty) {
+        for (final sp in newTx.splits) {
+          await txn.insert('tx_splits', sp.toMap(oldTx.id!));
+        }
+      }
+      await _applyBalance(txn, newTx, 1);
+    });
+  }
+
   Future<List<InstallmentModel>> getInstallments() async {
     final rows = await (await db).query('installments', orderBy: 'id DESC');
     return rows.map(InstallmentModel.fromMap).toList();

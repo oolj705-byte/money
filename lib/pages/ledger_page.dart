@@ -10,6 +10,7 @@ class LedgerPage extends StatefulWidget {
   final List<AccountModel> accounts;
   final List<CategoryModel> categories;
   final VoidCallback onRefresh;
+  final VoidCallback? onGoAssets;
 
   const LedgerPage({
     super.key,
@@ -17,6 +18,7 @@ class LedgerPage extends StatefulWidget {
     required this.accounts,
     required this.categories,
     required this.onRefresh,
+    this.onGoAssets,
   });
 
   @override
@@ -110,15 +112,20 @@ class _LedgerPageState extends State<LedgerPage> {
     }
     final days = grouped.keys.toList()..sort((a, b) => b.compareTo(a));
 
+    final now = DateTime.now();
+    final daysPassed = (_month.year == now.year && _month.month == now.month)
+        ? now.day
+        : DateTime(_month.year, _month.month + 1, 0).day;
+    final dailyAvg = daysPassed > 0 ? (netExpense / daysPassed) : 0.0;
+    final expRatio = totalIncome > 0 ? (netExpense / totalIncome).clamp(0.0, 1.0) : (netExpense > 0 ? 1.0 : 0.0);
+    final netWorth = widget.accounts.where((a) => a.includeInNetWorth).fold<double>(0, (s, a) => s + a.balance);
+    final autoIntCount = widget.accounts.where((a) => a.autoInterest && a.annualRate > 0).length;
+
     return ListView(
-      padding: const EdgeInsets.only(bottom: 92),
+      padding: const EdgeInsets.only(bottom: 100),
       children: [
-        Container(
-          decoration: const BoxDecoration(
-            gradient: LinearGradient(colors: [Color(0xFF16A384), Color(0xFF0F846B)], begin: Alignment.topLeft, end: Alignment.bottomRight),
-            borderRadius: BorderRadius.vertical(bottom: Radius.circular(26)),
-          ),
-          padding: EdgeInsets.fromLTRB(20, MediaQuery.of(context).padding.top + 14, 20, 22),
+        EmeraldHero(
+          bottomPad: 46,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -126,36 +133,137 @@ class _LedgerPageState extends State<LedgerPage> {
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Container(
-                    decoration: BoxDecoration(color: Colors.white.withOpacity(0.18), borderRadius: BorderRadius.circular(99)),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withOpacity(0.18),
+                      borderRadius: BorderRadius.circular(99),
+                      border: Border.all(color: Colors.white.withOpacity(0.24)),
+                    ),
                     child: Row(
                       children: [
-                        IconButton(icon: const Icon(Icons.chevron_left, color: Colors.white, size: 20), onPressed: () => _shiftMonth(-1)),
-                        Text('${_month.year}年 ${_month.month}月', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
-                        IconButton(icon: const Icon(Icons.chevron_right, color: Colors.white, size: 20), onPressed: () => _shiftMonth(1)),
+                        IconButton(icon: const Icon(Icons.chevron_left, color: Colors.white, size: 19), onPressed: () => _shiftMonth(-1), constraints: const BoxConstraints(minWidth: 34, minHeight: 34), padding: EdgeInsets.zero),
+                        Text('${_month.year}年 ${_month.month}月', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 13)),
+                        IconButton(icon: const Icon(Icons.chevron_right, color: Colors.white, size: 19), onPressed: () => _shiftMonth(1), constraints: const BoxConstraints(minWidth: 34, minHeight: 34), padding: EdgeInsets.zero),
                       ],
                     ),
                   ),
-                  const Text('money', style: TextStyle(color: Colors.white70, fontWeight: FontWeight.w700, fontSize: 16)),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                    decoration: BoxDecoration(color: Colors.black.withOpacity(0.12), borderRadius: BorderRadius.circular(99)),
+                    child: const Row(
+                      children: [
+                        Icon(Icons.eco_rounded, color: Colors.white, size: 14),
+                        SizedBox(width: 4),
+                        Text('money', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 13)),
+                      ],
+                    ),
+                  ),
                 ],
               ),
               const SizedBox(height: 14),
-              const Text('本月净支出（已扣退款/AA冲抵）', style: TextStyle(color: Colors.white70, fontSize: 12)),
-              const SizedBox(height: 4),
-              Text('¥ ${fmtMoney(netExpense)}', style: const TextStyle(color: Colors.white, fontSize: 30, fontWeight: FontWeight.bold)),
-              const SizedBox(height: 14),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  _heroMetric('本月收入', '¥ ${fmtMoney(totalIncome)}'),
-                  _heroMetric('本月结余', '¥ ${fmtMoney(totalIncome - netExpense)}'),
-                  _heroMetric('已冲抵', '¥ ${fmtMoney(totalOffset)}'),
-                ],
-              ),
+              Text(totalOffset > 0 ? '本月净支出（已扣退款/AA ¥${fmtMoney(totalOffset)}）' : '本月净支出',
+                  style: const TextStyle(color: Colors.white70, fontSize: 12)),
+              const SizedBox(height: 2),
+              MoneyText(amount: netExpense, intSize: 34, decSize: 18, color: Colors.white),
             ],
           ),
         ),
+        // 跨界悬浮财务仪表盘
+        Transform.translate(
+          offset: const Offset(0, -28),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Container(
+              padding: const EdgeInsets.all(15),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(22),
+                boxShadow: [BoxShadow(color: const Color(0xFF0E382E).withOpacity(0.08), blurRadius: 22, offset: const Offset(0, 10))],
+              ),
+              child: Column(
+                children: [
+                  Row(
+                    children: [
+                      Expanded(child: _deckMetric('本月收入', '¥ ${fmtMoney(totalIncome)}', AppColors.primary)),
+                      Expanded(child: _deckMetric('本月结余', '¥ ${fmtMoney(totalIncome - netExpense)}', AppColors.text)),
+                      Expanded(child: _deckMetric('日均消费', '¥ ${fmtMoney(dailyAvg)}', AppColors.text)),
+                    ],
+                  ),
+                  const SizedBox(height: 11),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(99),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          flex: (expRatio * 100).round().clamp(1, 99),
+                          child: Container(height: 7, decoration: const BoxDecoration(gradient: LinearGradient(colors: [Color(0xFFF28C5B), Color(0xFFE86F51)]))),
+                        ),
+                        const SizedBox(width: 2),
+                        Expanded(
+                          flex: ((1 - expRatio) * 100).round().clamp(1, 99),
+                          child: Container(height: 7, decoration: const BoxDecoration(gradient: LinearGradient(colors: [Color(0xFF25C29E), Color(0xFF129678)]))),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        // 深翠黑金资产快览条
+        Transform.translate(
+          offset: const Offset(0, -16),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(18),
+              onTap: widget.onGoAssets,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 12),
+                decoration: BoxDecoration(
+                  gradient: const LinearGradient(colors: [Color(0xFF1E3A34), Color(0xFF2B544B)]),
+                  borderRadius: BorderRadius.circular(18),
+                  boxShadow: [BoxShadow(color: const Color(0xFF16342D).withOpacity(0.16), blurRadius: 16, offset: const Offset(0, 6))],
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Container(
+                              width: 7,
+                              height: 7,
+                              margin: const EdgeInsets.only(right: 6),
+                              decoration: BoxDecoration(
+                                color: autoIntCount > 0 ? const Color(0xFF4ADE80) : Colors.white54,
+                                shape: BoxShape.circle,
+                                boxShadow: autoIntCount > 0 ? [const BoxShadow(color: Color(0xFF4ADE80), blurRadius: 6)] : null,
+                              ),
+                            ),
+                            Text(autoIntCount > 0 ? '$autoIntCount 个账户每日计息中' : '资产与大件总览',
+                                style: const TextStyle(color: Colors.white70, fontSize: 11)),
+                          ],
+                        ),
+                        const SizedBox(height: 3),
+                        MoneyText(amount: netWorth, prefix: '净资产 ¥ ', intSize: 16, decSize: 12, color: Colors.white),
+                      ],
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                      decoration: BoxDecoration(color: Colors.white.withOpacity(0.14), borderRadius: BorderRadius.circular(99)),
+                      child: const Text('查看资产 ›', style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w600)),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
           child: TextField(
             decoration: const InputDecoration(
               hintText: '搜索分类、备注、标签、账户…',
@@ -179,9 +287,10 @@ class _LedgerPageState extends State<LedgerPage> {
           ),
         ),
         if (days.isEmpty)
-          const Padding(
-            padding: EdgeInsets.all(40),
-            child: Center(child: Text('本月暂无账单，点底部「+」记一笔或导入小青账 CSV', style: TextStyle(color: AppColors.muted))),
+          const EmptyStateCard(
+            icon: Icons.receipt_long_rounded,
+            title: '本月还没有账单记录',
+            subtitle: '点击底部「+」记一笔，或在「我的」中一键导入小青账 CSV',
           )
         else
           ...days.map((day) => _buildDayCard(day, grouped[day]!, accMap, catMap, offsetMap)),
@@ -189,12 +298,12 @@ class _LedgerPageState extends State<LedgerPage> {
     );
   }
 
-  Widget _heroMetric(String label, String val) => Column(
+  Widget _deckMetric(String label, String val, Color c) => Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(label, style: const TextStyle(color: Colors.white70, fontSize: 11)),
-          const SizedBox(height: 2),
-          Text(val, style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w600)),
+          Text(label, style: const TextStyle(color: AppColors.sub, fontSize: 10)),
+          const SizedBox(height: 3),
+          Text(val, style: TextStyle(color: c, fontSize: 13, fontWeight: FontWeight.w700, fontFeatures: const [FontFeature.tabularFigures()]), maxLines: 1, overflow: TextOverflow.ellipsis),
         ],
       );
 
@@ -242,10 +351,31 @@ class _LedgerPageState extends State<LedgerPage> {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text(dayTitle, style: const TextStyle(fontSize: 12, color: AppColors.sub, fontWeight: FontWeight.w500)),
+                Row(
+                  children: [
+                    Container(
+                      width: 28,
+                      height: 28,
+                      decoration: BoxDecoration(
+                        gradient: const LinearGradient(colors: [Color(0xFFE8F8F3), Color(0xFFD3EFE6)]),
+                        borderRadius: BorderRadius.circular(9),
+                      ),
+                      alignment: Alignment.center,
+                      child: Text(dt != null ? '${dt.day}' : '-', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: AppColors.primaryDark)),
+                    ),
+                    const SizedBox(width: 8),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(dt != null ? '${dt.month}月${dt.day}日' : day, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.text)),
+                        Text('${dt != null ? weekdayZh(dt.weekday) : ''} · 共 ${list.length} 笔', style: const TextStyle(fontSize: 10, color: AppColors.muted)),
+                      ],
+                    ),
+                  ],
+                ),
                 Text(
                   '净支 ¥${fmtMoney(dayNetExp)}${dayInc > 0 ? ' · 收 ¥${fmtMoney(dayInc)}' : ''}',
-                  style: const TextStyle(fontSize: 12, color: AppColors.sub),
+                  style: const TextStyle(fontSize: 11, color: AppColors.sub, fontWeight: FontWeight.w500),
                 ),
               ],
             ),
@@ -310,9 +440,13 @@ class _LedgerPageState extends State<LedgerPage> {
                       Column(
                         crossAxisAlignment: CrossAxisAlignment.end,
                         children: [
-                          Text(
-                            '${isExp ? '-' : (isInc ? '+' : '')}${fmtMoney(netAmt)}',
-                            style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: isInc ? AppColors.primary : AppColors.text),
+                          MoneyText(
+                            amount: netAmt,
+                            prefix: isExp ? '-' : (isInc ? '+' : ''),
+                            intSize: 16,
+                            decSize: 11,
+                            color: isInc ? AppColors.primary : AppColors.text,
+                            decColor: isInc ? AppColors.primary : AppColors.sub,
                           ),
                           if (isExp && off > 0)
                             Text('原 -${fmtMoney(t.amount)}',
@@ -337,6 +471,24 @@ class _LedgerPageState extends State<LedgerPage> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            ListTile(
+              leading: const Icon(Icons.edit_outlined, color: AppColors.primary),
+              title: const Text('修改 / 编辑这条记录'),
+              onTap: () async {
+                Navigator.pop(ctx);
+                final ok = await showModalBottomSheet<bool>(
+                  context: context,
+                  isScrollControlled: true,
+                  builder: (_) => AddTxSheet(
+                    accounts: widget.accounts,
+                    categories: widget.categories,
+                    recentExpenses: widget.allTransactions.where((e) => e.txType == 'expense').toList(),
+                    editingTx: t,
+                  ),
+                );
+                if (ok == true) widget.onRefresh();
+              },
+            ),
             if (t.txType == 'expense')
               ListTile(
                 leading: const Icon(Icons.reply, color: AppColors.amber),
