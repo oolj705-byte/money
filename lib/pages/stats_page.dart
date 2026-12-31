@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../models/models.dart';
 import '../theme/app_theme.dart';
 import '../widgets/charts.dart';
+import '../widgets/spending_heatmap.dart';
 import 'health_panel.dart';
 
 class StatsPage extends StatefulWidget {
@@ -401,6 +402,7 @@ class _StatsPageState extends State<StatsPage> {
             ),
           ),
         ),
+        SpendingHeatmapCard(allTransactions: widget.allTransactions, anchorMonth: _anchor),
       ],
     );
   }

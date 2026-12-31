@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../db/app_db.dart';
 import '../models/models.dart';
+import '../services/companion_service.dart';
 import '../theme/app_theme.dart';
 import '../theme/icon_catalog.dart';
 import 'add_tx_sheet.dart';
@@ -9,6 +10,7 @@ class LedgerPage extends StatefulWidget {
   final List<TxRecord> allTransactions;
   final List<AccountModel> accounts;
   final List<CategoryModel> categories;
+  final Map<String, String> settings;
   final VoidCallback onRefresh;
   final VoidCallback? onGoAssets;
 
@@ -17,6 +19,7 @@ class LedgerPage extends StatefulWidget {
     required this.allTransactions,
     required this.accounts,
     required this.categories,
+    required this.settings,
     required this.onRefresh,
     this.onGoAssets,
   });
@@ -146,17 +149,27 @@ class _LedgerPageState extends State<LedgerPage> {
                       ],
                     ),
                   ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                    decoration: BoxDecoration(color: Colors.black.withOpacity(0.12), borderRadius: BorderRadius.circular(99)),
-                    child: const Row(
-                      children: [
-                        Icon(Icons.eco_rounded, color: Colors.white, size: 14),
-                        SizedBox(width: 4),
-                        Text('money', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 13)),
-                      ],
-                    ),
-                  ),
+                  Builder(builder: (ctx) {
+                    final cfg = CompanionConfig.fromSettings(widget.settings);
+                    return GestureDetector(
+                      onTap: () => CompanionService.showBubble(ctx, cfg, CompanionService.pickForPoke(cfg), forceShow: true),
+                      child: Container(
+                        padding: const EdgeInsets.fromLTRB(4, 4, 10, 4),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withOpacity(0.20),
+                          borderRadius: BorderRadius.circular(99),
+                          border: Border.all(color: Colors.white.withOpacity(0.32)),
+                        ),
+                        child: Row(
+                          children: [
+                            ClipOval(child: Image(image: cfg.avatarProvider, width: 26, height: 26, fit: BoxFit.cover)),
+                            const SizedBox(width: 6),
+                            Text(cfg.name, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 12)),
+                          ],
+                        ),
+                      ),
+                    );
+                  }),
                 ],
               ),
               const SizedBox(height: 14),

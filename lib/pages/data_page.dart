@@ -2,15 +2,18 @@ import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:share_plus/share_plus.dart';
+import '../db/app_db.dart';
 import '../models/models.dart';
+import '../services/companion_service.dart';
 import '../services/csv_service.dart';
 import '../services/finance_health_service.dart';
 import '../services/interest_service.dart';
 import '../theme/app_theme.dart';
 import 'category_manage_page.dart';
+import 'companion_settings_page.dart';
 import 'finance_profile_page.dart';
 
-class DataPage extends StatelessWidget {
+class DataPage extends StatefulWidget {
   final List<TxRecord> allTransactions;
   final List<CategoryModel> categories;
   final int accountsCount;
@@ -26,20 +29,55 @@ class DataPage extends StatelessWidget {
     required this.onRefresh,
   });
 
+  @override
+  State<DataPage> createState() => _DataPageState();
+}
+
+class _DataPageState extends State<DataPage> {
+  int _secretTaps = 0;
+  DateTime? _lastTapTime;
+
   int _calcBookkeepingDays() {
-    if (allTransactions.isEmpty) return 0;
+    if (widget.allTransactions.isEmpty) return 0;
     final days = <String>{};
-    for (final t in allTransactions) {
+    for (final t in widget.allTransactions) {
       if (t.date.length >= 10) days.add(t.date.substring(0, 10));
     }
     return days.length;
+  }
+
+  Future<void> _handleVersionTap() async {
+    final now = DateTime.now();
+    if (_lastTapTime == null || now.difference(_lastTapTime!).inMilliseconds > 2500) {
+      _secretTaps = 1;
+    } else {
+      _secretTaps++;
+    }
+    _lastTapTime = now;
+
+    if (_secretTaps >= 7) {
+      _secretTaps = 0;
+      await AppDb.instance.setSetting('companion_secret_unlocked', '1');
+      await AppDb.instance.setSetting('companion_use_mature', '1');
+      await AppDb.instance.setSetting('companion_enabled', '1');
+      widget.onRefresh();
+      final cfg = await CompanionService.loadConfig();
+      if (mounted) {
+        CompanionService.showBubble(
+          context,
+          cfg,
+          '能发现这里，说明你比一般人更细心。平时装作小猫咪陪你玩，真要管账，还是得姐姐亲自来。',
+          forceShow: true,
+        );
+      }
+    }
   }
 
   Future<void> _importCsv(BuildContext context) async {
     final files = await FilePicker.pickFiles();
     if (files.isEmpty || files.first.path == null) return;
     final summary = await CsvService.importXiaoQingZhangCsv(File(files.first.path!));
-    onRefresh();
+    widget.onRefresh();
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(summary.message)));
     }
@@ -75,7 +113,7 @@ class DataPage extends StatelessWidget {
     final files = await FilePicker.pickFiles();
     if (files.isEmpty || files.first.path == null) return;
     final summary = await CsvService.importAllFromJson(File(files.first.path!));
-    onRefresh();
+    widget.onRefresh();
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(summary.message)));
     }
@@ -83,7 +121,7 @@ class DataPage extends StatelessWidget {
 
   Future<void> _runInterest(BuildContext context) async {
     final r = await InterestService.settleDailyInterest();
-    onRefresh();
+    widget.onRefresh();
     if (context.mounted) {
       final msg = r.count > 0
           ? '已自动入账 ${r.count} 笔利息收入，共 +¥${fmtMoney(r.totalAmount)}'
@@ -94,8 +132,9 @@ class DataPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final pendingReimburse = allTransactions.where((t) => t.reimburseStatus == 'pending').toList();
-    final profile = FinanceHealthService.getProfile(settings['finance_identity']);
+    final pendingReimburse = widget.allTransactions.where((t) => t.reimburseStatus == 'pending').toList();
+    final profile = FinanceHealthService.getProfile(widget.settings['finance_identity']);
+    final cfg = CompanionConfig.fromSettings(widget.settings);
     final days = _calcBookkeepingDays();
 
     return ListView(
@@ -105,23 +144,27 @@ class DataPage extends StatelessWidget {
           bottomPad: 44,
           child: Row(
             children: [
-              Container(
-                width: 50,
-                height: 50,
-                decoration: BoxDecoration(
-                  color: Colors.white.withOpacity(0.22),
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: Colors.white.withOpacity(0.45), width: 1.5),
+              GestureDetector(
+                onTap: () => CompanionService.showBubble(context, cfg, CompanionService.pickForPoke(cfg), forceShow: true),
+                child: Container(
+                  width: 52,
+                  height: 52,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(17),
+                    border: Border.all(color: Colors.white.withOpacity(0.75), width: 2),
+                  ),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(15),
+                    child: Image(image: cfg.avatarProvider, fit: BoxFit.cover),
+                  ),
                 ),
-                alignment: Alignment.center,
-                child: const Text('M', style: TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w800)),
               ),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text('我的账本 · money', style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold)),
+                    const Text('我的账本 · 薄荷喵', style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold)),
                     const SizedBox(height: 3),
                     Text('当前身份：${profile.name}', style: const TextStyle(color: Colors.white70, fontSize: 12)),
                   ],
@@ -144,8 +187,8 @@ class DataPage extends StatelessWidget {
               child: Row(
                 children: [
                   Expanded(child: _statCell('$days', '已记账天数', AppColors.primary)),
-                  Expanded(child: _statCell('${allTransactions.length}', '累计账单笔数', AppColors.text)),
-                  Expanded(child: _statCell('$accountsCount', '资金账户数', AppColors.text)),
+                  Expanded(child: _statCell('${widget.allTransactions.length}', '累计账单笔数', AppColors.text)),
+                  Expanded(child: _statCell('${widget.accountsCount}', '资金账户数', AppColors.text)),
                 ],
               ),
             ),
@@ -162,11 +205,22 @@ class DataPage extends StatelessWidget {
               ListTile(
                 leading: _ico(Icons.category_rounded, const Color(0xFFE86F51), const Color(0xFFFDF0EC)),
                 title: const Text('分类与图标管理', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
-                subtitle: Text('当前共有 ${categories.length} 个分类，支持增删与换图标', style: const TextStyle(fontSize: 11, color: AppColors.sub)),
+                subtitle: Text('当前共有 ${widget.categories.length} 个分类，支持增删与换图标', style: const TextStyle(fontSize: 11, color: AppColors.sub)),
                 trailing: const Icon(Icons.chevron_right, color: AppColors.muted),
                 onTap: () async {
                   await Navigator.push(context, MaterialPageRoute(builder: (_) => const CategoryManagePage()));
-                  onRefresh();
+                  widget.onRefresh();
+                },
+              ),
+              const Divider(height: 1, indent: 64, color: AppColors.border),
+              ListTile(
+                leading: _ico(Icons.chat_bubble_outline_rounded, const Color(0xFF20A4A4), const Color(0xFFE8F7F7)),
+                title: const Text('陪伴角色设置', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
+                subtitle: Text('${cfg.name} · ${cfg.enabled ? '陪伴气泡已开启' : '已静音'}', style: const TextStyle(fontSize: 11, color: AppColors.sub)),
+                trailing: const Icon(Icons.chevron_right, color: AppColors.muted),
+                onTap: () async {
+                  await Navigator.push(context, MaterialPageRoute(builder: (_) => const CompanionSettingsPage()));
+                  widget.onRefresh();
                 },
               ),
               const Divider(height: 1, indent: 64, color: AppColors.border),
@@ -176,8 +230,8 @@ class DataPage extends StatelessWidget {
                 subtitle: const Text('切换身份、设置参考收入与基础刚需分类', style: TextStyle(fontSize: 11, color: AppColors.sub)),
                 trailing: const Icon(Icons.chevron_right, color: AppColors.muted),
                 onTap: () async {
-                  await Navigator.push(context, MaterialPageRoute(builder: (_) => FinanceProfilePage(categories: categories)));
-                  onRefresh();
+                  await Navigator.push(context, MaterialPageRoute(builder: (_) => FinanceProfilePage(categories: widget.categories)));
+                  widget.onRefresh();
                 },
               ),
               const Divider(height: 1, indent: 64, color: AppColors.border),
@@ -225,9 +279,13 @@ class DataPage extends StatelessWidget {
             ],
           ),
         ),
-        const Padding(
-          padding: EdgeInsets.symmetric(vertical: 18),
-          child: Text('money · 本地离线存储 · 零广告', style: TextStyle(fontSize: 11, color: AppColors.muted), textAlign: TextAlign.center),
+        GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: _handleVersionTap,
+          child: const Padding(
+            padding: EdgeInsets.symmetric(vertical: 18),
+            child: Text('薄荷喵 · 本地离线存储 · 零广告', style: TextStyle(fontSize: 11, color: AppColors.muted), textAlign: TextAlign.center),
+          ),
         ),
       ],
     );

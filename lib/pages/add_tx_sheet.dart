@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../db/app_db.dart';
 import '../models/models.dart';
+import '../services/companion_service.dart';
 import '../theme/app_theme.dart';
 import '../theme/icon_catalog.dart';
 
@@ -187,7 +188,25 @@ class _AddTxSheetState extends State<AddTxSheet> {
       await AppDb.instance.insertTransaction(tx, updateBalance: true);
     }
     _savedAny = true;
+    final cfg = await CompanionService.loadConfig();
+    String catName = '';
+    if (tx.categoryId != null) {
+      for (final c in widget.categories) {
+        if (c.id == tx.categoryId) {
+          catName = c.name;
+          if (c.parentId != null) {
+            for (final p in widget.categories) {
+              if (p.id == c.parentId) catName = '${p.name} $catName';
+            }
+          }
+          break;
+        }
+      }
+    }
     if (!mounted) return;
+    if (cfg.enabled) {
+      CompanionService.showBubble(context, cfg, CompanionService.pickForTx(cfg, tx, catName));
+    }
     if (keepOpen) {
       setState(() {
         _amtCtrl.clear();

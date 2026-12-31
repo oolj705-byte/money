@@ -20,7 +20,7 @@ class MoneyApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'money',
+      title: '薄荷喵',
       debugShowCheckedModeBanner: false,
       theme: buildAppTheme(),
       home: const HomeShell(),
@@ -101,6 +101,7 @@ class _HomeShellState extends State<HomeShell> {
         allTransactions: _transactions,
         accounts: _accounts,
         categories: _categories,
+        settings: _settings,
         onRefresh: _reload,
         onGoAssets: () => setState(() => _tab = 2),
       ),
